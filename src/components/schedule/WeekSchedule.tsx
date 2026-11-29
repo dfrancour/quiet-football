@@ -139,7 +139,7 @@ function Status({
     // "Final/OT" says the game was close, so it waits for the result too.
     return (
       <span className="text-ink-faint inline-flex items-center gap-1">
-        {recap && <RecapLink recap={recap} size="row" />}
+        {recap && <RecapLink gameId={game.gameId} recap={recap} size="row" />}
         {interesting && <InterestingMark />}
         {revealed && board?.completed ? board.detail : "Final"}
       </span>

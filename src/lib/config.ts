@@ -44,4 +44,9 @@ export const scoreConfig = {
   swingsCatchUpMs: 10 * 60_000,
   /** How long a game's play-by-play is kept after the panel leaves it. */
   summaryKeepMs: 60 * 60_000,
+  /**
+   * How long after kickoff a favorite's game is announced once its recap
+   * is up: long enough for a viewer who visits a few days later.
+   */
+  recapNoticeMs: 4 * 24 * 60 * 60_000,
 } as const;

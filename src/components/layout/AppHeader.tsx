@@ -1,5 +1,6 @@
 "use client";
 
+import { type ReactNode } from "react";
 import { Redacted } from "~/components/common/Redacted";
 import { SiteHeader } from "~/components/layout/SiteHeader";
 import { FavoriteStar } from "~/components/team/FavoriteStar";
@@ -22,6 +23,8 @@ interface AppHeaderProps {
   /** The week in progress, if the strip is to offer it. */
   partial: PartialWeek | null;
   onCatchUp: (week: number) => void;
+  /** Hung beneath the bar, over the page. */
+  notice?: ReactNode;
 }
 
 /** The site bar with the team's mark, name, record, favorite star and feed. */
@@ -36,6 +39,7 @@ export function AppHeader({
   totalWeeks,
   partial,
   onCatchUp,
+  notice,
 }: AppHeaderProps) {
   return (
     <SiteHeader
@@ -48,6 +52,7 @@ export function AppHeader({
       partial={partial}
       onCatchUp={onCatchUp}
       about={false}
+      notice={notice}
     >
       <span className="flex min-w-0 items-center gap-3">
         <TeamLogo team={team} size="md" />

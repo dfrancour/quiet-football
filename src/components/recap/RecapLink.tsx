@@ -1,3 +1,4 @@
+import { markRecapAnnounced } from "~/lib/recap-announced";
 import { youtubeWatchUrl, type Recap } from "~/lib/recaps";
 import { cn } from "~/lib/utils";
 
@@ -31,15 +32,18 @@ const SIZES: Record<RecapLinkSize, { link: string; px: number; icon: string }> =
 /**
  * A finished game's recap on YouTube (the NFL blocks embeds), as one icon.
  * No thumbnail or title: either can give the result away. Rendered only
- * once the dataset has linked one; there is no search fallback.
+ * once the dataset has linked one; there is no search fallback. Opening it
+ * tells the viewer of it as a notice would (`markRecapAnnounced`).
  *
  * The icon is two strokes, the frame then the play sign; hovered, the frame
  * takes YouTube's red and the sign goes white.
  */
 export function RecapLink({
+  gameId,
   recap,
   size = "panel",
 }: {
+  gameId: string;
   recap: Recap;
   size?: RecapLinkSize;
 }) {
@@ -49,6 +53,7 @@ export function RecapLink({
       href={youtubeWatchUrl(recap.youtubeId)}
       target="_blank"
       rel="noreferrer noopener"
+      onClick={() => markRecapAnnounced(gameId)}
       className={cn(
         "text-ink-faint hover:[&>svg>path:first-child]:stroke-youtube hover:[&>svg>path:last-child]:stroke-ink shrink-0 rounded-md transition-colors [&>svg>path]:transition-colors",
         link,
@@ -62,7 +67,13 @@ export function RecapLink({
 }
 
 /** Lucide's YouTube icon (ISC), drawn inline as Lucide drops brand marks. */
-function YouTubeMark({ px, className }: { px: number; className: string }) {
+export function YouTubeMark({
+  px,
+  className,
+}: {
+  px: number;
+  className: string;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"

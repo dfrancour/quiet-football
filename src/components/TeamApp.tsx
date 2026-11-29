@@ -7,13 +7,16 @@ import { LoadFailed, Loading } from "~/components/common/LoadState";
 import { ByeWeek } from "~/components/game/ByeWeek";
 import { GameDetail } from "~/components/game/GameDetail";
 import { AppHeader } from "~/components/layout/AppHeader";
+import { RecapNotice } from "~/components/recap/RecapNotice";
 import { ScheduleSelector } from "~/components/schedule/ScheduleSelector";
 import { ScheduleSwitcher } from "~/components/schedule/ScheduleSwitcher";
+import { useFavoriteTeamIds } from "~/hooks/useFavorites";
 import { useFullScreen, useFullScreenEnabled } from "~/hooks/useFullScreen";
 import { useInterestingGames } from "~/hooks/useInteresting";
 import { useSeason, useTeams, type SeasonData } from "~/hooks/useLeague";
 import { useNow } from "~/hooks/useNow";
 import { usePlayByPlay } from "~/hooks/usePlayByPlay";
+import { useRecapNoticeGames } from "~/hooks/useRecapNotices";
 import { useRecaps } from "~/hooks/useRecaps";
 import { useSideways } from "~/hooks/useSideways";
 import { revealClass, useRevealed } from "~/hooks/useRevealed";
@@ -30,6 +33,7 @@ import { buildTeamSchedule, teamGameRecords } from "~/lib/team-view";
 import { teamByAbbreviation } from "~/lib/teams";
 import { type Team, type TeamRegistry } from "~/lib/teams.schema";
 import { cn } from "~/lib/utils";
+import { buildLeagueGames } from "~/lib/week";
 
 /** One team's season, once the league has loaded; an unknown team goes to the standings. */
 export function TeamApp({ abbreviation }: { abbreviation: string }) {
@@ -166,10 +170,25 @@ function TeamView({ registry, data, team }: TeamViewProps) {
     selectedBye !== null ? null : (picked?.gameId ?? openingGameId);
   const selectedGame =
     schedule.games.find((game) => game.gameId === selectedGameId) ?? null;
-  const recaps = useRecaps(
-    seasonFile,
-    registry,
-    selectedGame ? [selectedGame] : [],
+  // A favorite's recap is announced here too, read for in the same query as
+  // the selected game's, but not the selected game's own: its panel links it.
+  const leagueGames = useMemo(
+    () => buildLeagueGames(seasonFile, registry),
+    [seasonFile, registry],
+  );
+  const noticeGames = useRecapNoticeGames(
+    leagueGames,
+    useFavoriteTeamIds(registry),
+    isOpen,
+  );
+  const recapGames = useMemo(
+    () => (selectedGame ? [selectedGame, ...noticeGames] : noticeGames),
+    [selectedGame, noticeGames],
+  );
+  const recaps = useRecaps(seasonFile, registry, recapGames);
+  const announced = useMemo(
+    () => noticeGames.filter((game) => game.gameId !== selectedGameId),
+    [noticeGames, selectedGameId],
   );
   // Records reveal games the viewer did not uncover.
   const records = useMemo(
@@ -277,6 +296,13 @@ function TeamView({ registry, data, team }: TeamViewProps) {
           totalWeeks={spoilers.totalWeeks}
           partial={spoilers.partial}
           onCatchUp={spoilers.catchUp}
+          notice={
+            <RecapNotice
+              games={announced}
+              recaps={recaps}
+              totalWeeks={totalWeeks}
+            />
+          }
         />
       )}
 

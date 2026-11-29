@@ -89,7 +89,7 @@ export function Eyebrow({
 }: {
   children: ReactNode;
   /** A finished game's recap, once the dataset has one. */
-  recap?: Recap | null;
+  recap?: { gameId: string; recap: Recap } | null;
   /** Spaced by its parent, not its own margin. */
   flush?: boolean;
 } & ExpandControl) {
@@ -103,7 +103,7 @@ export function Eyebrow({
       {/* Apart enough that the two filled boxes stand 4px apart, as the
           header's do. */}
       <span className="flex shrink-0 items-center gap-5 empty:hidden">
-        {recap && <RecapLink recap={recap} />}
+        {recap && <RecapLink gameId={recap.gameId} recap={recap.recap} />}
         {onToggleExpanded && (
           <button
             type="button"

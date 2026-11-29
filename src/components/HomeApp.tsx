@@ -4,12 +4,13 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { LoadFailed, Loading } from "~/components/common/LoadState";
 import { SiteHeader } from "~/components/layout/SiteHeader";
 import { Bracket } from "~/components/playoffs/Bracket";
+import { RecapNotice } from "~/components/recap/RecapNotice";
 import { WeekSchedule } from "~/components/schedule/WeekSchedule";
 import {
   StandingsTables,
   type StandingsView,
 } from "~/components/standings/StandingsTables";
-import { useFavorites } from "~/hooks/useFavorites";
+import { useFavoriteTeamIds } from "~/hooks/useFavorites";
 import { useInterestingGames } from "~/hooks/useInteresting";
 import {
   usePlayoffMarks,
@@ -17,13 +18,13 @@ import {
   useTeams,
   type SeasonData,
 } from "~/hooks/useLeague";
+import { useRecapNoticeGames } from "~/hooks/useRecapNotices";
 import { useRecaps } from "~/hooks/useRecaps";
 import { revealClass, useRevealed } from "~/hooks/useRevealed";
 import { useSeasonSpoilers } from "~/hooks/useSpoilers";
 import { buildBracket } from "~/lib/playoffs";
 import { playoffRound, weekParam } from "~/lib/season-calendar";
 import { buildStandings } from "~/lib/standings";
-import { teamByAbbreviation } from "~/lib/teams";
 import { type TeamRegistry } from "~/lib/teams.schema";
 import { cn } from "~/lib/utils";
 import { buildLeagueGames, weekGameRecords, type WeekGame } from "~/lib/week";
@@ -104,17 +105,7 @@ function HomeView({ registry, data }: HomeViewProps) {
   const { through, showAll, standingsThrough, marksShown, currentWeek } =
     spoilers;
 
-  const favoriteAbbreviations = useFavorites();
-  const favorites = useMemo(
-    () =>
-      new Set(
-        favoriteAbbreviations.flatMap((abbreviation) => {
-          const team = teamByAbbreviation(registry, abbreviation);
-          return team ? [team.teamId] : [];
-        }),
-      ),
-    [registry, favoriteAbbreviations],
-  );
+  const favorites = useFavoriteTeamIds(registry);
 
   // A viewer behind the league opens on the week after the one they are
   // caught up through.
@@ -168,7 +159,14 @@ function HomeView({ registry, data }: HomeViewProps) {
     [finishedGames],
   );
   const interesting = useInterestingGames(season, finishedGameIds);
-  const recaps = useRecaps(seasonFile, registry, finishedGames);
+  // A favorite's recap is announced wherever its game is, read for in the
+  // same query as the week's.
+  const noticeGames = useRecapNoticeGames(games, favorites, isOpen);
+  const recapGames = useMemo(
+    () => [...finishedGames, ...noticeGames],
+    [finishedGames, noticeGames],
+  );
+  const recaps = useRecaps(seasonFile, registry, recapGames);
   const recordsFor = useCallback(
     (game: WeekGame) => weekGameRecords(seasonFile, game, recordsAt(game)),
     [seasonFile, recordsAt],
@@ -209,6 +207,13 @@ function HomeView({ registry, data }: HomeViewProps) {
         totalWeeks={totalWeeks}
         partial={spoilers.partial}
         onCatchUp={spoilers.catchUp}
+        notice={
+          <RecapNotice
+            games={noticeGames}
+            recaps={recaps}
+            totalWeeks={totalWeeks}
+          />
+        }
       />
 
       <div

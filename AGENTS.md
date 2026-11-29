@@ -42,8 +42,8 @@ Playoff marks are not a query of their own: `playoffMarksQuery` is the
 standings query with a `select`.
 
 The viewer's own state lives in `localStorage` (`src/lib/local-store.ts`):
-the week caught up through per season, the favorite teams, watch progress and
-broadcast delays.
+the week caught up through per season, the favorite teams, watch progress,
+broadcast delays and the recaps already announced.
 
 ### Games are held once for the league
 
@@ -363,7 +363,8 @@ No team is followed by default. The star on a team page adds the team to the
 favorites in `localStorage` (`src/lib/favorite.ts`, `useFavorites`), or takes
 it off; there can be any number. The home page tints each favorite's
 standings row, bracket line and its own side of a game, never the opponent's,
-nothing more.
+and every page announces a favorite's recap once it is up (see "Recap
+notices"), nothing more.
 
 The tint is the team's color (`teamTint()`, `src/lib/team-tint.ts`): its hue
 at one lightness and a narrow range of chroma, so navy, gold and red read
@@ -598,7 +599,8 @@ made. A wrong or missing recap is fixed there, not here.
 
 `recapDatasetQuery` reads the season's file from the dataset's repository
 (`<url>/<season>.json`, `src/lib/recap-dataset.ts`), once a visit, and only
-once a game a page would draw a recap beside is final. `recapsFromDataset()` keys each `found` game by the game in the
+once a game a page would draw a recap beside is final, or a favorite's game
+a notice may announce is. `recapsFromDataset()` keys each `found` game by the game in the
 same week between the same two teams, whichever is home. The dataset numbers
 the postseason as the app does (Wild Card is week 19 of an 18-week season),
 so playoff games join the same way; keep the two in step. Preseason games,
@@ -616,8 +618,8 @@ carries the same icon, row-sized, before each finished game's Final, so the
 week says which recaps are up without a visit to each team. Until then there
 is nothing, not a search. The NFL posts a recap soon after a game and the
 dataset is updated often, so while a game it is drawn beside (the selected
-game, or a finished game of the league's shown week) is final and still
-unlinked `useRecaps` re-reads the file on a schedule that backs off from
+game, a finished game of the league's shown week, or a favorite's game a
+notice may announce) is final and still unlinked `useRecaps` re-reads the file on a schedule that backs off from
 when the game went final (`recapsPollMs`, from `scoreConfig.recapsPoll`),
 the soonest any of them asks:
 every five minutes for the first hours (GitHub caches the file for five),
@@ -627,6 +629,32 @@ complete (`gameSettledAt`, `game-clocks.ts`); a game already over when
 first seen is taken to have ended a typical game after kickoff
 (`typicalGameMs`). A game under way, one from weeks ago, or the offseason
 asks nothing.
+
+### Recap notices
+
+There are no push notifications: that would take a server holding each
+viewer's subscription and teams. Instead, while the site is open, a
+favorite's recap is announced on the league and team pages
+(`RecapNotice`): "New recap", "Vikings at Bears · Week 12", as the recap
+feeds title it, linked straight to the video. One at a time, oldest first,
+hung beneath the header over the page so nothing moves; it stays until
+followed or dismissed, and either, or the recap opened from any
+`RecapLink`, marks the game announced for good (`recap-announced.ts`).
+
+A game may be announced (`recapNoticeGames()`) once it is over, as its row
+reads it (a held-back broadcast waits), for four days from kickoff
+(`recapNoticeMs`), and only while its matchup is shown, since a playoff
+matchup gives away the round before. A team page does not announce its
+selected game, whose panel links the recap already.
+
+The games a notice may announce are added to the list a page gives
+`useRecaps`, so they share its one query and its one poll, at the soonest
+any game asks; a second observer would poll on a timer of its own. They
+cost a read only where the page would draw no finished game (the league's
+week before it is played, say), once a visit, and polling only in the
+first hours after a favorite's game; once every one is announced, or with
+no favorites, they ask nothing. ESPN is asked nothing new: the season's
+weeks already say which games are over.
 
 ## Other invariants
 

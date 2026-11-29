@@ -6,6 +6,7 @@ import { resetFavoritesCache } from "~/lib/favorite";
 import { resetGameClocks } from "~/lib/game-clocks";
 import { resetGameSituations } from "~/lib/game-situations";
 import { resetPlayArrivals } from "~/lib/play-arrivals";
+import { resetAnnouncedRecapsCache } from "~/lib/recap-announced";
 import { resetCaughtUpCache, resetShowAllCache } from "~/lib/spoilers";
 import { resetWatchProgressCache } from "~/lib/watch-progress";
 
@@ -42,4 +43,5 @@ afterEach(() => {
   resetCaughtUpCache();
   resetShowAllCache();
   resetFavoritesCache();
+  resetAnnouncedRecapsCache();
 });

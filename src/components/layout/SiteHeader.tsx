@@ -41,6 +41,8 @@ interface SiteHeaderProps {
   about?: boolean;
   /** Shown after the site's name, e.g. a team. */
   children?: ReactNode;
+  /** Hung beneath the bar, over the page (`RecapNotice`). */
+  notice?: ReactNode;
 }
 
 /**
@@ -61,12 +63,13 @@ export function SiteHeader({
   onCatchUp,
   about = true,
   children,
+  notice,
 }: SiteHeaderProps) {
   // A page with a subject is one step in from the league.
   const back = children !== undefined && children !== null;
   return (
     // Fixed height, so the bar matches with or without a team in it.
-    <header className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-3">
+    <header className="relative flex min-h-8 flex-wrap items-center gap-x-3 gap-y-3">
       <SiteMark href={standingsPath()} back={back} />
       {children && (
         <>
@@ -95,6 +98,7 @@ export function SiteHeader({
           onCatchUp={onCatchUp}
         />
       </div>
+      {notice}
     </header>
   );
 }

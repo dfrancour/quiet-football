@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeApp } from "~/components/HomeApp";
+import { setFavorite } from "~/lib/favorite";
 import { markIntroduced, resetIntroducedCache } from "~/lib/first-run";
 import {
   resetMarkInterestingCache,
   setMarkInteresting,
 } from "~/lib/interesting";
+import { getAnnouncedRecaps, markRecapAnnounced } from "~/lib/recap-announced";
 import { catchUpThrough, setShowAll } from "~/lib/spoilers";
 import { TEAMS } from "~/lib/test-utils/fixtures";
 import { stubLeague, type LeagueGame } from "~/lib/test-utils/league";
@@ -196,5 +198,75 @@ describe("HomeApp", () => {
         requestUrl(url).includes("/standings"),
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("HomeApp's recap notices", () => {
+  /** The league, and a Patriots game played this week, its recap up. */
+  const RECENT: LeagueGame[] = [
+    ...GAMES,
+    {
+      id: "w3c",
+      week: 3,
+      kickoff: "2026-10-13T00:15:00Z",
+      away: TEAMS.MIA,
+      home: TEAMS.NE,
+      score: [13, 30],
+      recap: "dQw4w9WgXcQ",
+    },
+  ];
+  const NOTICE = "Watch the Dolphins at Patriots · Week 3 recap on YouTube";
+
+  async function renderRecent() {
+    const fetchMock = stubLeague(RECENT);
+    render(<HomeApp />, { wrapper: queryWrapper() });
+    await screen.findByRole("table", { name: "NFC North" });
+    const askedForRecaps = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        requestUrl(url).includes("quiet-football-recap-data"),
+      );
+    return { askedForRecaps };
+  }
+
+  it("asks nothing for a viewer with no favorites", async () => {
+    const { askedForRecaps } = await renderRecent();
+    expect(askedForRecaps()).toEqual([]);
+    expect(
+      screen.queryByRole("link", { name: NOTICE }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("announces a favorite's recap from another week, straight to YouTube, until dismissed", async () => {
+    setFavorite("NE", true);
+    const { askedForRecaps } = await renderRecent();
+    const notice = await screen.findByRole("link", { name: NOTICE });
+    expect(notice).toHaveAttribute(
+      "href",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    );
+    // The week shown has nothing finished: the notice alone asked, once.
+    expect(askedForRecaps()).toHaveLength(1);
+    // The title names the game, never the result.
+    expect(screen.getByRole("status")).not.toHaveTextContent(/\d+-\d+/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(
+      screen.queryByRole("link", { name: NOTICE }),
+    ).not.toBeInTheDocument();
+    expect(getAnnouncedRecaps()).toEqual(["w3c"]);
+  });
+
+  it("asks nothing for a favorite's recap already announced", async () => {
+    setFavorite("NE", true);
+    markRecapAnnounced("w3c");
+    const { askedForRecaps } = await renderRecent();
+    expect(askedForRecaps()).toEqual([]);
+  });
+
+  it("lets a favorite's game go four days after kickoff", async () => {
+    setFavorite("NE", true);
+    vi.setSystemTime(Date.parse("2026-10-17T00:16:00Z"));
+    const { askedForRecaps } = await renderRecent();
+    expect(askedForRecaps()).toEqual([]);
   });
 });

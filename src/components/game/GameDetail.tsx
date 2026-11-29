@@ -267,7 +267,11 @@ function PlayedGame({
   const inColumn = sideways && drives !== null;
   const head = (
     <>
-      <Eyebrow {...expand} flush={inColumn} recap={recap}>
+      <Eyebrow
+        {...expand}
+        flush={inColumn}
+        recap={recap && { gameId: game.gameId, recap }}
+      >
         {label}
       </Eyebrow>
       <ScoreRow game={game} team={team} compact={sideways} {...score} />

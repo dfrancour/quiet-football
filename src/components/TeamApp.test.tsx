@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamApp } from "~/components/TeamApp";
+import { setFavorite } from "~/lib/favorite";
 import { markIntroduced, resetIntroducedCache } from "~/lib/first-run";
 import { catchUpThrough } from "~/lib/spoilers";
 import { TEAMS } from "~/lib/test-utils/fixtures";
@@ -186,5 +187,59 @@ describe("TeamApp", () => {
     stubLeague(GAMES);
     render(<TeamApp abbreviation="XYZ" />, { wrapper: queryWrapper() });
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+  });
+});
+
+describe("TeamApp's recap notices", () => {
+  /** The season, the Wild Card game's recap up. */
+  const RECAPPED = GAMES.map((game) =>
+    game.id === "wild-card" ? { ...game, recap: "dQw4w9WgXcQ" } : game,
+  );
+  const NOTICE = "Watch the Saints at Vikings · Wild Card recap on YouTube";
+
+  async function renderPage(abbreviation: string, heading: string) {
+    const fetchMock = stubLeague(RECAPPED);
+    render(<TeamApp abbreviation={abbreviation} />, {
+      wrapper: queryWrapper(),
+    });
+    await screen.findByRole("heading", { name: heading });
+    return fetchMock;
+  }
+
+  it("announces a favorite's playoff recap only once its matchup is shown", async () => {
+    setFavorite("NO", true);
+    const fetchMock = await renderPage("GB", "Green Bay Packers");
+    // The finale's panel reads the dataset, so the recap is there to name.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(([url]) =>
+          requestUrl(url).includes("quiet-football-recap-data"),
+        ),
+      ).toHaveLength(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(
+      screen.queryByRole("link", { name: NOTICE }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("announces it on another team's page once caught up to the round", async () => {
+    setFavorite("NO", true);
+    catchUpThrough(2026, 18);
+    await renderPage("GB", "Green Bay Packers");
+    expect(await screen.findByRole("link", { name: NOTICE })).toHaveAttribute(
+      "href",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    );
+  });
+
+  it("leaves the selected game's recap to its panel", async () => {
+    setFavorite("MIN", true);
+    catchUpThrough(2026, 18);
+    await renderPage("MIN", "Minnesota Vikings");
+    await screen.findByRole("link", { name: "Watch recap on YouTube" });
+    expect(
+      screen.queryByRole("link", { name: NOTICE }),
+    ).not.toBeInTheDocument();
   });
 });
