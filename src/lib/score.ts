@@ -168,7 +168,8 @@ function readSituation(
   };
 }
 
-function readClock(competition: Competition) {
+/** A game's status: its state, clock and whether it is over. */
+export function readClock(competition: Competition) {
   const status = competition.status;
   const statusType = status?.type;
   return {

@@ -22,7 +22,7 @@ import { useSideways } from "~/hooks/useSideways";
 import { revealClass, useRevealed } from "~/hooks/useRevealed";
 import { useSeasonSpoilers } from "~/hooks/useSpoilers";
 import { useWatchProgressByGame } from "~/hooks/useWatchProgress";
-import { situationAfter } from "~/lib/game-situations";
+import { clockAfter, situationAfter } from "~/lib/game-situations";
 import { type PlayByPlay } from "~/lib/plays.schema";
 import { playByPlayQuery } from "~/lib/queries";
 import { standingsPath, teamPath, weekFromQuery } from "~/lib/routes";
@@ -261,6 +261,11 @@ function TeamView({ registry, data, team }: TeamViewProps) {
         : situationAfter(selectedGameId, playId, team.abbreviation),
     [selectedGameId, team.abbreviation],
   );
+  const clockAfterPlay = useCallback(
+    (playId: string) =>
+      selectedGameId === null ? null : clockAfter(selectedGameId, playId),
+    [selectedGameId],
+  );
 
   // The body comes in whole, marks and all, under the header already there.
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -372,6 +377,7 @@ function TeamView({ registry, data, team }: TeamViewProps) {
               recaps={recaps}
               playByPlay={playByPlay}
               situationAfter={situationAfterPlay}
+              clockAfter={clockAfterPlay}
               onLoadPlays={playable && !playsWanted ? loadPlays : undefined}
               expanded={expanded}
               // Watching already hides all the page can; only the browser's

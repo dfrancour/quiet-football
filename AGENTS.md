@@ -685,7 +685,11 @@ than scores:
   away ("The 28-3 Comeback"), so `RecapLink` renders neither
 - overtime: with results hidden, `spoilerSafeClock()` reads a live game as
   "Q4+" from the start of the fourth quarter (so nothing changes when
-  regulation ends) and "Final", not "Final/OT", once over
+  regulation ends) and "Final", not "Final/OT", once over. A viewer caught
+  up with it has seen every play the clock ran through, so the score row
+  gives them the clock as the scoreboard had it after the newest play
+  (`clockAfter`, noted with its situation), or that play's own time; never
+  the scoreboard's now, which can be a play ahead of the feed
 - live game state — situation strip, ball marker, timeouts
 
 A hidden figure is drawn by `Redacted`: a covered bar about the figure's width,

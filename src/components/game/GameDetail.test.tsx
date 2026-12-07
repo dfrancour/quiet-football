@@ -1046,11 +1046,46 @@ describe("GameDetail between plays", () => {
     });
     // The catch that earned it stays until the next snap.
     expect(field.querySelectorAll("[data-step]")).toHaveLength(1);
-    // Timeouts and the clock are the game's now, the clock told safely.
+    // Timeouts are the game's now.
     expect(screen.getByLabelText("1 timeout left")).toBeInTheDocument();
     expect(screen.getByLabelText("3 timeouts left")).toBeInTheDocument();
-    expect(screen.getByText("Q4+")).toBeInTheDocument();
     expect(screen.queryByText(/· Q4\+/)).not.toBeInTheDocument();
+  });
+
+  // The scoreboard has moved on a play the feed has not shown.
+  const scoreboardAhead = {
+    ...liveScoreWithSituation,
+    detail: "2:00 - 4th",
+    clock: "2:00",
+  };
+
+  it("tells a viewer caught up the clock as it stood after the newest play", () => {
+    recordWatchProgress(liveGame.gameId, { playId: "22", finished: false });
+    renderDetail({
+      ...live,
+      score: scoreboardAhead,
+      situationAfter: (playId) => (playId === "22" ? firstDown : null),
+      clockAfter: (playId) =>
+        playId === "22"
+          ? { detail: "7:58 - 4th", period: 4, clock: "7:58", completed: false }
+          : null,
+    });
+    expect(screen.getByText("Q4 - 07:58")).toBeInTheDocument();
+    expect(screen.queryByText("Q4+")).not.toBeInTheDocument();
+    expect(screen.queryByText(/02:00/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the newest play's own time when no clock was noted", () => {
+    recordWatchProgress(liveGame.gameId, { playId: "22", finished: false });
+    renderDetail({
+      ...live,
+      score: scoreboardAhead,
+      situationAfter: (playId) => (playId === "22" ? firstDown : null),
+    });
+    // Between the scores, as in each of the four plays' rows.
+    expect(screen.getAllByText("Q4 8:21")).toHaveLength(5);
+    expect(screen.queryByText("Q4+")).not.toBeInTheDocument();
+    expect(screen.queryByText(/02:00/)).not.toBeInTheDocument();
   });
 
   it("goes back to the play itself a step before", () => {

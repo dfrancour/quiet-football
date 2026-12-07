@@ -1,4 +1,5 @@
-import { teamSituation, type Competition } from "~/lib/score";
+import { type GameClock } from "~/lib/game-clocks";
+import { readClock, teamSituation, type Competition } from "~/lib/score";
 import { type Scoreboard, type SituationState } from "~/lib/score.schema";
 
 /**
@@ -32,6 +33,15 @@ export function situationAfter(
 ): SituationState | null {
   const competition = after.get(gameId)?.get(playId);
   return competition ? teamSituation(competition, teamAbbreviation) : null;
+}
+
+/**
+ * The game's clock after `playId`, as the scoreboard last had it with that
+ * play its newest; null if never noted. It never runs past the next play.
+ */
+export function clockAfter(gameId: string, playId: string): GameClock | null {
+  const competition = after.get(gameId)?.get(playId);
+  return competition ? readClock(competition) : null;
 }
 
 /** For tests: forget every situation. */

@@ -31,8 +31,10 @@ import {
 } from "~/hooks/useWatchProgress";
 import { playsInOrder, situationAfterPlay } from "~/lib/plays";
 import { formatDateTime } from "~/lib/dates";
+import { type GameClock } from "~/lib/game-clocks";
 import { type Drive, type PlayByPlay } from "~/lib/plays.schema";
 import { findRecap, type Recap, type RecapsFile } from "~/lib/recaps";
+import { formatGameClock } from "~/lib/score";
 import { type LiveScore, type SituationState } from "~/lib/score.schema";
 import {
   formatAge,
@@ -71,6 +73,8 @@ interface GameDetailProps {
    * (`game-situations.ts`): shown past the newest play until the next.
    */
   situationAfter?: (playId: string) => SituationState | null;
+  /** The game's clock as the scoreboard had it after a play, likewise. */
+  clockAfter?: (playId: string) => GameClock | null;
   /**
    * Given while the plays have not been asked for: the viewer's first move
    * to watch asks for them. Resolves to the plays, or null if none came.
@@ -329,6 +333,7 @@ export function GameDetail({
   recaps,
   playByPlay = null,
   situationAfter,
+  clockAfter,
   onLoadPlays,
   expanded = false,
   onToggleExpanded,
@@ -532,6 +537,16 @@ export function GameDetail({
     const clockNow = gameClock
       ? spoilerSafeClock(gameClock, showSpoilers)
       : null;
+    // Caught up, the viewer has seen every play the clock has run through,
+    // so it is theirs: as the scoreboard had it after the newest, never
+    // the scoreboard's now, which may be a play ahead of the feed; or
+    // failing that, that play's own time.
+    const noted = !showSpoilers && newest ? clockAfter?.(newest.id) : null;
+    const clockAtEdge = showSpoilers
+      ? clockNow
+      : noted && !noted.completed
+        ? formatGameClock(noted)
+        : (watched?.status ?? clockNow);
     // Shown, a viewer not following can go back to it.
     const onFollow = showSpoilers
       ? plays.length > 0 && !replay.live
@@ -567,7 +582,7 @@ export function GameDetail({
           opposing: side("opponent", watched?.opposing),
           status: (
             <span className="text-ink">
-              {(atEdge ? clockNow : null) ??
+              {(atEdge ? clockAtEdge : null) ??
                 watched?.status ??
                 clockNow ??
                 "In progress"}
