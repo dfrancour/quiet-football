@@ -370,7 +370,8 @@ describe("extractTeamScore field", () => {
     ).toEqual([25]);
   });
 
-  it("keeps the ball but draws no line to gain while no snap is pending", () => {
+  it("gives nobody the ball while a kickoff waits", () => {
+    // ESPN's shape after the try: the kicking team on its tee at its own 35.
     const payload = scoreboard(
       SEA_HOSTS_SF,
       {},
@@ -379,12 +380,28 @@ describe("extractTeamScore field", () => {
         distance: 10,
         yardLine: 35,
         possession: "26",
+        homeTimeouts: 3,
+        awayTimeouts: 2,
       },
     );
 
-    expect(extractTeamScore(payload, "SEA")?.situation?.field).toMatchObject({
-      ballOn: 35,
-      lineToGain: null,
+    expect(extractTeamScore(payload, "SEA")?.situation).toMatchObject({
+      possession: null,
+      field: null,
+      timeouts: { team: 3, opponent: 2 },
+    });
+  });
+
+  it("gives nobody the ball while a free kick after a safety waits", () => {
+    const payload = scoreboard(
+      SEA_HOSTS_SF,
+      {},
+      { down: -1, yardLine: 20, possession: "26" },
+    );
+
+    expect(extractTeamScore(payload, "SEA")?.situation).toMatchObject({
+      possession: null,
+      field: null,
     });
   });
 

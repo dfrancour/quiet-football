@@ -120,7 +120,9 @@ function readField(
 
 /**
  * Orients ESPN's situation to the followed team. Possession is absent between
- * possessions, which reads as nobody having the ball.
+ * possessions, which reads as nobody having the ball. So is a kick to come:
+ * ESPN gives the kicking team the ball on its tee with no down (`-1`), true
+ * until the kick but not a possession worth drawing.
  */
 function readSituation(
   competition: Competition,
@@ -130,8 +132,11 @@ function readSituation(
   const situation = competition.situation;
   if (!situation) return null;
 
+  const noDown = typeof situation.down === "number" && situation.down < 1;
   const possessionId =
-    situation.possession === null || situation.possession === undefined
+    noDown ||
+    situation.possession === null ||
+    situation.possession === undefined
       ? null
       : String(situation.possession);
   const possession =
