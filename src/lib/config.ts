@@ -6,6 +6,11 @@ export const scoreConfig = {
    * scoreboard shows a new play; this catches a play the scoreboard missed.
    */
   summaryFallbackMs: 2 * 60_000,
+  /**
+   * How soon a read that got no answer is tried again when the page has just
+   * come back: a machine waking may not have its network yet.
+   */
+  returnRetryMs: 2_000,
   /** How many times a failing poll's interval doubles before it stops growing. */
   pollBackoffDoublings: 4,
   /**

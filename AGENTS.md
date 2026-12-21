@@ -25,7 +25,9 @@ for the session. What a visit can leave for the next it saves in
 `localStorage` (`src/lib/week-store.ts`): a settled week's scoreboard and
 how each finished game turned for good, a week still ahead and the team
 registry for as long as they are trusted. **Nothing is stored twice**, nothing is fetched unless a page is
-drawing it, and nothing is fetched again just because the tab was looked at.
+drawing it, and nothing is fetched again just because the tab was looked at:
+coming back to a page asks only for what its policy calls stale, a live
+game's scoreboard and plays.
 ESPN sends `max-age=1` on everything, so the browser's own cache is no help;
 the query layer is the cache.
 
@@ -202,7 +204,10 @@ not saved to.
 A poll that keeps failing backs off: its interval doubles for each failure
 in a row, up to `pollBackoffDoublings`, and never runs sooner than a
 `Retry-After` asked (`pollEvery`). Query's one retry waits for `Retry-After`
-too.
+too. Query starts its own failure count over with every read, so the run of
+failures is kept in `pollHealth()`. The exception is a read nothing answered
+in the half minute after the page came back (`justBack`): a machine waking
+may not have its network yet, so it is tried again every `returnRetryMs`.
 
 ### Play-by-play comes from ESPN's summary
 
@@ -218,12 +223,14 @@ plays and starts on them as they come (`onLoadPlays`, `replay.start`).
 A live game's summary is not on a timer of its own: `usePlayByPlay` reads it
 again when the week's scoreboard, already being polled, shows something new
 about the game (its clock, score or last play, the `mark`), with a slow poll
-behind that (`summaryFallbackMs`) in case the scoreboard missed a play. It
-stops once the summary's own header calls the game over; a finished game's
-is fetched once, regardless of spoiler setting, and with spoilers hidden it
-is shown only as far as the viewer has watched. When a game stops being live
-before its summary said so, `usePlayByPlay` reads it once more for the last
-plays.
+behind that (`summaryFallbackMs`) in case the scoreboard missed a play. As
+the page comes back from being away it is read at once, beside the
+scoreboard rather than after it. It stops only once the summary's own header
+calls the game over; a finished game's is fetched once, regardless of
+spoiler setting, and with spoilers hidden it is shown only as far as the
+viewer has watched. When a game stops being live before its summary said
+so, `usePlayByPlay` reads it again at once, and the poll goes on until the
+last plays are in.
 
 ### Every upstream call goes through `fetchUpstream`
 
@@ -506,7 +513,8 @@ ending at the ball; the scoreboard supplies only `[start, ball]`, and
 `GamePlays` connects them. Selecting a play puts it on the field via
 `fieldAtPlay()`: the line of scrimmage and line to gain, its set of downs so
 far, and the snap itself as the last bar. `FieldView` draws the ball at the end
-of the last bar. With nothing selected, a finished game's field stays empty.
+of the last bar. With nothing selected, a finished game's field stays empty, except that a
+game followed until it ended (`gameSettledAt`) stays on its last play.
 
 There is one way to follow a game under way: a replay caught up with it.
 With the result shown it starts that way (a replay begun before the first
@@ -552,7 +560,9 @@ follows; the transport offers **Live** while a replay is behind or paused
 short of it. Neither shows once the viewer is there. A hidden live region
 announces the play on the field. Caught up with a live
 game (`isLive()`), there is no speed to choose: what arrives after a replay
-started plays at 1×.
+started plays at 1×. Live is being no more than two plays behind, timeouts
+and ends of quarters aside, about what one poll brings; any further is a
+backlog, played at the viewer's speed with **Live** offered.
 
 While running, the feed holds back each play until its result frame
 (`drivesThrough()` also hides the cut drive's result); paused, it is the feed
@@ -565,7 +575,10 @@ Baltimore); `GAMEBOOK_CODES` maps those.
 
 A running replay stores its start frame and time, and `useReplay` derives its
 position from the shared clock rather than a timer, re-rendering only when the
-frame changes. Speed shortens only the pause between plays, never the
+frame changes. It is worked out from the start on every tick, so each choice
+in `replayPosition()` rests on what had arrived by the frame it is made at,
+never on what has since; otherwise a play arriving would leap the replay
+over others, and the place with it. Speed shortens only the pause between plays, never the
 animation: a result holds for the draw (doubled for punts and kickoffs) plus a
 rest divided by the speed. The three times — lined up, draw, hold — live in
 `src/lib/replay-timing.ts`, and the field passes the draw to the stylesheet
@@ -889,6 +902,25 @@ Pausing or leaving stops it there; **Resume** replays from the place, at any
 speed, and on reaching the newest play is live again. Followed to the final
 play, the game is seen to the end.
 
+**Time away does not count.** While the page is hidden or the machine is
+asleep nobody is watching, so a running replay stands still, and the place
+with it, whether the game is live or long over. Coming back, it runs on
+from the frame it was left on. A replay runs on `watchTime()`
+(`src/lib/clock.ts`), the clock less every absence; a sleep the page was
+never told of shows as a gap between ticks. What came of a live game
+meanwhile lands at once, and if it is a backlog:
+
+- with the result covered, the replay plays on from where it was left, with
+  a speed and **Live** beside it. It never jumps: that would show the score,
+  and cannot be undone
+- with the result shown, a replay that was live goes straight to the newest
+  play, and **Catch up** plays from the last one seen. It is offered until
+  the viewer takes a control, or live has gone on five more plays
+
+A connection lost and found again is the same. A replay running with the
+result shown is let go when the result is covered again, since how far it
+had got is not the viewer's place.
+
 While a replay runs, live or not, the screen is kept awake (`useWakeLock`,
 the browser's Screen Wake Lock), so a phone left on the table does not dim
 mid-drive, and a game under way with its result shown is always followed.
@@ -918,16 +950,17 @@ browser (`src/lib/broadcast-delay.ts`).
 Everything about the game waits for it, so nothing is known before the
 broadcast tells it:
 
-- each play is available its delay after it arrived (`useBroadcastDrives`),
-  and the replay paces from then. A game's first load counts as long
-  arrived, so setting a delay holds back only what comes next; nothing
-  already seen is held back again, so lengthening it only waits
-- the game's own clock, on schedule rows and beside the score row, is the
-  one from the delay ago (`game-clocks.ts` keeps each game's from the
-  scoreboard polls for a couple of minutes)
-- a game ESPN calls final still reads as live until that delayed clock
-  reaches the end (`broadcastPhase()`), so neither the panel nor a row says
-  Final first
+- each play is available its delay after it arrived (`playAvailableAt()`), and
+  the replay paces from then. One that landed among plays missed while away has
+  waited already, by as long as ESPN says it was played before the newest of
+  them, so only what the broadcast has not reached is held. A game's first load
+  counts as long arrived, so setting a delay holds back only what comes next;
+  nothing already seen is held back again, so lengthening it only waits
+- the game's own clock, on schedule rows and beside the score row, is the one
+  from the delay ago (`game-clocks.ts` keeps each game's from the scoreboard
+  polls for a couple of minutes)
+- a game ESPN calls final still reads as live until that delayed clock reaches
+  the end (`broadcastPhase()`), so neither the panel nor a row says Final first
 
 ### Dates render in a named time zone
 
@@ -941,7 +974,9 @@ page or mismatches the markup.
 
 All time-dependent UI reads `useNow()`, backed by one module-level interval in
 `src/lib/clock.ts`. It returns `null` until mounted so SSR output is stable. Do
-not add component-local `setInterval` clocks.
+not add component-local `setInterval` clocks. It also keeps when the page was
+hidden or the machine asleep, for `watchTime()`, and tells
+`subscribeToReturn()` as either ends, which has Query refetch what is stale.
 
 The clock ticks once a second. A subscriber can request a finer interval (a
 running replay uses 100ms); the interval speeds up only while such a subscriber

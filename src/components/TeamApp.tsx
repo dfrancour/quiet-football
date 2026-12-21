@@ -238,8 +238,8 @@ function TeamView({ registry, data, team }: TeamViewProps) {
   const loadPlays = useCallback(async (): Promise<PlayByPlay | null> => {
     if (selectedGameId === null) return null;
     setAsked((before) => new Set(before).add(selectedGameId));
-    return client.query(playByPlayQuery(selectedGameId, selectedIsLive));
-  }, [client, selectedGameId, selectedIsLive]);
+    return client.query(playByPlayQuery(selectedGameId));
+  }, [client, selectedGameId]);
   const scoreMark = score
     ? [
         score.detail,

@@ -9,7 +9,7 @@ import {
 import { subscribeToNothing } from "~/hooks/useBrowserValue";
 import { getClockSnapshot, subscribeToClock } from "~/lib/clock";
 import { gameClockAsOf, type GameClock } from "~/lib/game-clocks";
-import { lastArrivedBy } from "~/lib/play-arrivals";
+import { lastAvailableBy } from "~/lib/play-arrivals";
 import { drivesThrough, playsInOrder } from "~/lib/plays";
 import { type Drive } from "~/lib/plays.schema";
 
@@ -45,7 +45,7 @@ export function useBroadcastClock(
 
 /**
  * A live game's drives as the viewer's delayed broadcast has them: each play
- * from its arrival plus the delay. Nothing already seen (`seenId`) is held
+ * once its delay is up (`playAvailableAt`). Nothing already seen (`seenId`) is held
  * back again, so lengthening the delay mid-game only waits.
  */
 export function useBroadcastDrives(
@@ -61,7 +61,7 @@ export function useBroadcastDrives(
     () => {
       const now = getClockSnapshot();
       return delayed && now !== null
-        ? lastArrivedBy(plays, now - delayMs)
+        ? lastAvailableBy(plays, now, delayMs)
         : null;
     },
     () => null,

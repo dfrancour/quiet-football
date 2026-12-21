@@ -5,16 +5,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GameDetail } from "~/components/game/GameDetail";
 import { extractPlayByPlay, playsInOrder } from "~/lib/plays";
 import { type PlayByPlay } from "~/lib/plays.schema";
 import { type LiveScore } from "~/lib/score.schema";
 import { PREGAME_WINDOW_MS } from "~/lib/schedule";
-import { SHORT_GAME } from "~/lib/test-utils/espn-summaries";
+import { FULL_GAME, SHORT_GAME } from "~/lib/test-utils/espn-summaries";
 import { TEAMS, makeRecaps, makeTeamGame } from "~/lib/test-utils/fixtures";
 import { cycleBroadcastDelay } from "~/lib/broadcast-delay";
 import { noteGameClock } from "~/lib/game-clocks";
+import { setPageVisible } from "~/lib/test-utils/page";
 import { notePlayArrivals } from "~/lib/play-arrivals";
 import { getWatchProgress, recordWatchProgress } from "~/lib/watch-progress";
 
@@ -299,6 +300,7 @@ function snap(id: string, start: number, downDistance: string, text: string) {
     headline: `Play ${id}`,
     timeoutBy: null,
     text,
+    playedAt: null,
     period: 4,
     clock: "8:21",
     downDistance,
@@ -1605,5 +1607,145 @@ describe("GameDetail held back to match a broadcast", () => {
     renderDetail({ now: Date.now() });
     expect(screen.getByText(/· Live/)).toBeInTheDocument();
     expect(screen.queryByText("Final")).not.toBeInTheDocument();
+  });
+});
+
+describe("GameDetail coming back from being away", () => {
+  const drives = extractPlayByPlay(FULL_GAME);
+  const early = drives.slice(0, Math.floor(drives.length / 3));
+  const plays = playsInOrder(drives);
+  const left = playsInOrder(early).at(-1)!;
+  const newest = plays.at(-1)!;
+  const { gameId } = liveGame;
+  const button = (name: string | RegExp) =>
+    screen.getByRole("button", { name });
+  const offered = (name: string | RegExp) =>
+    screen.queryByRole("button", { name }) !== null;
+  const place = () => getWatchProgress()[gameId]?.playId ?? null;
+  const placeIndex = () => plays.findIndex(({ id }) => id === place());
+  const announced = () => document.querySelector("p[aria-live]")?.textContent;
+  const wait = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  const panel = (known: typeof drives, shown: boolean, over = false) => (
+    <GameDetail
+      game={over ? finalGame : liveGame}
+      now={Date.now()}
+      team={TEAMS.MIN}
+      score={null}
+      scoreError={null}
+      showSpoilers={shown}
+      recaps={makeRecaps()}
+      playByPlay={{ gameId, drives: known, final: over }}
+    />
+  );
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(KICKOFF_MS + 60 * 60_000);
+    notePlayArrivals(gameId, early, Date.now());
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** Away for a while, then back with every play since landing at once. */
+  const missSome = () => {
+    act(() => setPageVisible(false));
+    wait(40 * 60_000);
+    act(() => setPageVisible(true));
+    notePlayArrivals(gameId, drives, Date.now());
+  };
+
+  it.each(["hidden", "asleep"])(
+    "holds a finished game's replay where it was left, %s",
+    (how) => {
+      render(panel(drives, false, true));
+      fireEvent.click(button(/Watch from kickoff/));
+      wait(20_000);
+      const before = placeIndex();
+      expect(before).toBeGreaterThan(0);
+      if (how === "hidden") {
+        act(() => setPageVisible(false));
+        wait(10 * 60_000);
+        act(() => setPageVisible(true));
+      } else {
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        wait(200);
+      }
+      expect(placeIndex() - before).toBeLessThanOrEqual(1);
+      expect(getWatchProgress()[gameId]?.finished).toBe(false);
+      // And runs on from there.
+      wait(20_000);
+      expect(placeIndex()).toBeGreaterThan(before + 1);
+      expect(placeIndex()).toBeLessThan(before + 10);
+    },
+  );
+
+  it("jumps back in with the result shown, and offers what was missed", () => {
+    const { rerender } = render(panel(early, true));
+    wait(10_000);
+    missSome();
+    rerender(panel(drives, true));
+    wait(200);
+    expect(announced()).toBe(newest.text);
+    expect(offered("Watch live")).toBe(false);
+
+    fireEvent.click(button("Catch up"));
+    const next = plays[plays.indexOf(left) + 1]!;
+    wait(4_000);
+    expect(screen.getAllByText(next.text).length).toBeGreaterThan(0);
+    expect(announced()).not.toBe(newest.text);
+    // Behind now, with a speed and the way back; which offers nothing old.
+    expect(offered(/^Speed/)).toBe(true);
+    fireEvent.click(button("Watch live"));
+    expect(offered("Catch up")).toBe(false);
+    expect(offered("Watch live")).toBe(false);
+  });
+
+  it("goes on from the place with the result covered, live a tap away", () => {
+    const { rerender } = render(panel(early, false));
+    fireEvent.click(button("Watch live"));
+    wait(10_000);
+    expect(place()).toBe(left.id);
+    missSome();
+    rerender(panel(drives, false));
+    wait(1_000);
+    expect(placeIndex() - plays.indexOf(left)).toBe(1);
+    expect(offered("Catch up")).toBe(false);
+    expect(offered(/^Speed/)).toBe(true);
+    fireEvent.click(button("Watch live"));
+    expect(place()).toBe(newest.id);
+  });
+
+  it("counts nothing passed with the result shown as seen once covered", () => {
+    const { rerender } = render(panel(early, false));
+    fireEvent.click(button("Watch live"));
+    wait(10_000);
+    missSome();
+    rerender(panel(drives, true));
+    wait(60_000);
+    const before = place();
+    rerender(panel(drives, false));
+    wait(5_000);
+    expect(place()).toBe(before);
+    expect(button("Resume")).toBeInTheDocument();
+  });
+
+  it("offers what was missed of a game that ended meanwhile", () => {
+    const clock = { detail: "", period: 2, clock: "1:00", completed: false };
+    noteGameClock(gameId, clock, Date.now());
+    const { rerender } = render(panel(early, true));
+    wait(10_000);
+    missSome();
+    noteGameClock(gameId, { ...clock, completed: true }, Date.now());
+    rerender(panel(drives, true, true));
+    wait(1_000);
+    expect(announced()).toBe(newest.text);
+    expect(button("Catch up")).toBeInTheDocument();
   });
 });

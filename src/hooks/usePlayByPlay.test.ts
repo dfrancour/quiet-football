@@ -1,7 +1,9 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlayByPlay } from "~/hooks/usePlayByPlay";
+import { scoreConfig } from "~/lib/config";
 import { GAME_ID } from "~/lib/test-utils/fixtures";
+import { setPageVisible } from "~/lib/test-utils/page";
 import { queryWrapper, requestUrl, stubFetch } from "~/lib/test-utils/query";
 
 const OTHER_ID = "401872999";
@@ -25,6 +27,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -85,5 +89,38 @@ describe("usePlayByPlay", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     rerender({ mark: "Q1|7|0|Touchdown" });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("reads a live game as the page comes back, waiting on no new mark", async () => {
+    completed = false;
+    renderHook(() => usePlayByPlay(GAME_ID, true, "Q1|0|0|Kickoff"), {
+      wrapper: queryWrapper(),
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    act(() => setPageVisible(false));
+    act(() => setPageVisible(true));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps reading a game that ended until its summary says so", async () => {
+    vi.useFakeTimers();
+    completed = false;
+    const { result, rerender } = renderHook(
+      ({ live }) => usePlayByPlay(GAME_ID, live),
+      { wrapper: queryWrapper(), initialProps: { live: true } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    // The read as it ends is lost.
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    completed = true;
+    rerender({ live: false });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(result.current?.final).toBe(false);
+
+    await act(() => vi.advanceTimersByTimeAsync(2 * scoreConfig.livePollMs));
+    expect(result.current?.final).toBe(true);
+    const reads = fetchMock.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+    expect(fetchMock).toHaveBeenCalledTimes(reads);
   });
 });

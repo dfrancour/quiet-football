@@ -3,6 +3,7 @@ import type * as Navigation from "next/navigation";
 import { afterEach, vi } from "vitest";
 import { resetBroadcastDelaysCache } from "~/lib/broadcast-delay";
 import { resetFavoritesCache } from "~/lib/favorite";
+import { resetClock } from "~/lib/clock";
 import { resetGameClocks } from "~/lib/game-clocks";
 import { resetGameSituations } from "~/lib/game-situations";
 import { resetPlayArrivals } from "~/lib/play-arrivals";
@@ -32,6 +33,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 // Plays' arrivals and games' clocks and situations are kept in memory, and what the viewer
 // chose in localStorage; reset them between tests. Node tests have no window.
 afterEach(() => {
+  resetClock();
   resetPlayArrivals();
   resetGameClocks();
   resetGameSituations();

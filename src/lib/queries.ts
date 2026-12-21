@@ -3,6 +3,7 @@ import {
   type QueryClient,
   type QueryState,
 } from "@tanstack/react-query";
+import { justBack } from "~/lib/clock";
 import { scoreConfig } from "~/lib/config";
 import { noteGameClock } from "~/lib/game-clocks";
 import { noteSituations } from "~/lib/game-situations";
@@ -30,7 +31,7 @@ import {
   teamRegistryFromEspn,
 } from "~/lib/team-fetch";
 import { kickoffMs } from "~/lib/schedule";
-import { fetchUpstream, retryAfterOf } from "~/lib/upstream";
+import { fetchUpstream, isUnanswered, retryAfterOf } from "~/lib/upstream";
 import {
   savedSwings,
   savedTeams,
@@ -48,23 +49,52 @@ import {
  * leave for the next it saves (`week-store.ts`).
  */
 
+/** How a query's last reads went, for how soon to read again. */
+export interface PollHealth {
+  /** Reads in a row that failed. */
+  failures: number;
+  /** Why the last did. */
+  error: unknown;
+}
+
+const HEALTHY: PollHealth = { failures: 0, error: null };
+
+/** Each query's total of failures as of its last success. */
+const errorsBefore = new WeakMap<object, { reads: number; errors: number }>();
+
+/**
+ * Query starts its own count of failures over with every read, so failures
+ * in a row are the total less what it was at the last success. Asked as each
+ * result arrives, which is when a query's interval is worked out.
+ */
+function pollHealth(query: {
+  state: Pick<QueryState, "dataUpdateCount" | "errorUpdateCount" | "error">;
+}): PollHealth {
+  const { dataUpdateCount: reads, errorUpdateCount: errors } = query.state;
+  let before = errorsBefore.get(query);
+  if (before?.reads !== reads) {
+    before = { reads, errors: reads === 0 ? 0 : errors };
+    errorsBefore.set(query, before);
+  }
+  return { failures: errors - before.errors, error: query.state.error };
+}
+
 /**
  * How often a poll runs: its base, doubled for each failure in a row up to
  * a limit, and never sooner than the source asked (`Retry-After`), so a
- * source in trouble is not pressed.
+ * source in trouble is not pressed. A read nothing answered just after the
+ * page came back is tried again at once: the network is still waking.
  */
 function pollEvery(
   baseMs: number,
-  state: { fetchFailureCount: number; fetchFailureReason: unknown },
+  { failures, error }: PollHealth,
+  now: number,
 ): number {
-  const doublings = Math.min(
-    state.fetchFailureCount,
-    scoreConfig.pollBackoffDoublings,
-  );
-  return Math.max(
-    baseMs * 2 ** doublings,
-    retryAfterOf(state.fetchFailureReason) ?? 0,
-  );
+  if (failures > 0 && isUnanswered(error) && justBack(now)) {
+    return scoreConfig.returnRetryMs;
+  }
+  const doublings = Math.min(failures, scoreConfig.pollBackoffDoublings);
+  return Math.max(baseMs * 2 ** doublings, retryAfterOf(error) ?? 0);
 }
 
 /**
@@ -218,16 +248,14 @@ export function weekQuery(season: number, week: number) {
     queryKey: weekKey(season, week),
     queryFn: ({ client, signal }) => fetchWeek(client, season, week, signal),
     staleTime: (query) => weekStaleMs(query.state, Date.now()),
-    refetchInterval: (query) => weekPollMs(query.state, Date.now()),
+    refetchInterval: (query) =>
+      weekPollMs(query.state, Date.now(), pollHealth(query)),
     refetchOnWindowFocus: true,
   });
 }
 
 /** What a week's policy reads of its query. */
-type WeekState = Pick<
-  QueryState<LoadedBoard>,
-  "data" | "dataUpdatedAt" | "fetchFailureCount" | "fetchFailureReason"
->;
+type WeekState = Pick<QueryState<LoadedBoard>, "data" | "dataUpdatedAt">;
 
 /** How long a week is fresh, counted as Query counts: from `dataUpdatedAt`. */
 export function weekStaleMs({ data, dataUpdatedAt }: WeekState, now: number) {
@@ -248,13 +276,16 @@ export function weekStaleMs({ data, dataUpdatedAt }: WeekState, now: number) {
 }
 
 /** How long until a week is asked for again on its own, or never. */
-export function weekPollMs(state: WeekState, now: number): number | false {
-  const { data } = state;
+export function weekPollMs(
+  { data }: WeekState,
+  now: number,
+  health: PollHealth = HEALTHY,
+): number | false {
   if (!data) return false;
   if (data.waiting) return scoreConfig.livePollMs;
   switch (weekActivity(data.games, now)) {
     case "live":
-      return pollEvery(scoreConfig.livePollMs, state);
+      return pollEvery(scoreConfig.livePollMs, health, now);
     case "settled":
       return false;
     case "ahead": {
@@ -262,7 +293,11 @@ export function weekPollMs(state: WeekState, now: number): number | false {
         data.fetchedAt + scoreConfig.aheadStaleMs,
         ...data.games.map(kickoffMs).filter((kickoff) => kickoff > now),
       );
-      return pollEvery(Math.max(due - now, scoreConfig.livePollMs), state);
+      return pollEvery(
+        Math.max(due - now, scoreConfig.livePollMs),
+        health,
+        now,
+      );
     }
   }
 }
@@ -277,11 +312,13 @@ export function weekQueries(season: number, totalWeeks: number) {
 /**
  * A game's play-by-play from ESPN's summary, trimmed as it arrives since the
  * payload is hundreds of kilobytes, mostly not plays. A finished game's is
- * fetched once. A live game's is read again as the week's scoreboard shows
- * a new play (`usePlayByPlay`), with a slow poll behind that in case the
- * scoreboard missed one.
+ * fetched once. Until the summary calls the game over it is read again as
+ * the week's scoreboard shows a new play (`usePlayByPlay`), as the page
+ * comes back from being away, and on a slow poll behind those, which also
+ * brings the last plays of a game the scoreboard has already called. A read
+ * that failed is tried again as soon as a live week's is.
  */
-export function playByPlayQuery(gameId: string, live: boolean) {
+export function playByPlayQuery(gameId: string) {
   return queryOptions({
     queryKey: ["play-by-play", gameId],
     queryFn: async ({ signal }): Promise<PlayByPlay> => {
@@ -292,10 +329,18 @@ export function playByPlayQuery(gameId: string, live: boolean) {
       return { gameId, drives, final };
     },
     staleTime: (query) => (query.state.data?.final ? Infinity : 0),
-    refetchInterval: (query) =>
-      live && !query.state.data?.final
-        ? pollEvery(scoreConfig.summaryFallbackMs, query.state)
-        : false,
+    refetchInterval: (query) => {
+      if (query.state.data?.final) return false;
+      const health = pollHealth(query);
+      return pollEvery(
+        health.failures > 0
+          ? scoreConfig.livePollMs
+          : scoreConfig.summaryFallbackMs,
+        health,
+        Date.now(),
+      );
+    },
+    refetchOnWindowFocus: true,
     gcTime: scoreConfig.summaryKeepMs,
   });
 }

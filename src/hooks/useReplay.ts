@@ -8,8 +8,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { subscribeToNothing } from "~/hooks/useBrowserValue";
-import { getClockSnapshot, subscribeToClock } from "~/lib/clock";
-import { playArrivedAt } from "~/lib/play-arrivals";
+import { getClockSnapshot, subscribeToClock, watchTime } from "~/lib/clock";
+import { playAvailableAt } from "~/lib/play-arrivals";
 import { playsInOrder } from "~/lib/plays";
 import { type Drive, type Play } from "~/lib/plays.schema";
 import {
@@ -17,9 +17,10 @@ import {
   REPLAY_SPEEDS,
   frameIndex,
   isLive,
-  replayFrame,
   replayFrames,
+  replayPosition,
   skipIndex,
+  type Missed,
   type Replay,
   type ReplayAt,
   type ReplayStage,
@@ -49,8 +50,12 @@ export interface ReplayControls {
   /** Caught up with a game under way, taking each play as it comes. */
   live: boolean;
   speed: Replay["speed"];
+  /** Just jumped past plays that came while the viewer was away. */
+  missed: Missed | null;
   atStart: boolean;
   atEnd: boolean;
+  /** Played through, with nothing more to come: playing starts it over. */
+  ended: boolean;
   /** Puts a play's result on the field; a running replay stops on it. */
   select: (playId: string) => void;
   /** Takes the play off the field, or back to following if that is the default. */
@@ -78,36 +83,65 @@ export interface ReplayControls {
   cycleSpeed: () => void;
 }
 
+export interface ReplayOptions {
+  /**
+   * More plays may come: a replay caught up with the game keeps running, and
+   * its frames end past the newest play, where it waits for the next.
+   */
+  ongoing: boolean;
+  /**
+   * The result may be shown, so nothing is lost by jumping to the newest
+   * play over a backlog that landed while the viewer was away.
+   */
+  shown: boolean;
+  /**
+   * Starts it following the game rather than idle: a replay that began
+   * before the first play and has long since caught up.
+   */
+  follows: boolean;
+  /**
+   * The viewer's place when the result is hidden: with nothing on the field,
+   * a replay and the arrow keys start from it.
+   */
+  placeId: string | null;
+  /** Holds each arriving play back this long, to match a broadcast. */
+  delayMs: number;
+}
+
 /**
  * Which play the field and feed show, and the replay that steps through
  * them: running, or paused on a frame.
  *
  * State carries its game id, so another game starts fresh without an effect.
- * `ongoing` keeps a replay caught up with a live game running, and ends its
- * frames past the newest play, where it waits for the next.
- *
- * `placeId` is the viewer's place when the result is hidden: with nothing on
- * the field, a replay and the arrow keys start from it. `delayMs` holds each
- * arriving play back that long, to match a broadcast.
- *
- * `follows` starts it following the game rather than idle: a replay that
- * began before the first play and has long since caught up.
+ * A running replay keeps the viewer's own time (`watchTime`), so it stands
+ * still while the page is hidden or the machine asleep.
  */
 export function useReplay(
   gameId: string | null,
   drives: Drive[] | null,
-  ongoing: boolean,
-  placeId: string | null = null,
-  delayMs = 0,
-  follows = false,
+  { ongoing, shown, follows, placeId, delayMs }: ReplayOptions,
 ): ReplayControls {
-  const [state, setState] = useState<Replay & { gameId: string | null }>({
+  const [state, setState] = useState<
+    Replay & { gameId: string | null; shown: boolean }
+  >({
     ...IDLE_REPLAY,
     gameId: null,
+    shown,
   });
+  // Covered again, a running replay lets go: where it had got to with the
+  // result shown is not where the viewer's place is. A play they stopped on
+  // stays.
+  if (state.shown !== shown) {
+    setState({
+      ...state,
+      shown,
+      ...(!shown && state.running ? { frame: null, running: null } : {}),
+    });
+  }
 
   const plays = useMemo(() => playsInOrder(drives ?? []), [drives]);
-  const arrivedAt = (playId: string) => playArrivedAt(playId) + delayMs;
+  const arrivedAt = (playId: string) =>
+    watchTime(playAvailableAt(playId, delayMs));
   const frames = useMemo(() => replayFrames(plays, ongoing), [plays, ongoing]);
   const first = frames[0];
   const idle: Partial<Replay> =
@@ -122,11 +156,26 @@ export function useReplay(
   // While running, the frame is read off the clock, but only a change of
   // frame re-renders: the snapshot is the frame's index, not the time. A
   // finished game's replay stops at its last frame, and lets the clock go.
-  const clockIndex = () =>
-    frameIndex(
+  const clocked: Replay = replay.running
+    ? {
+        ...replay,
+        running: {
+          ...replay.running,
+          since: watchTime(replay.running.since),
+        },
+      }
+    : replay;
+  const position = () => {
+    const now = getClockSnapshot();
+    return replayPosition(
+      clocked,
       frames,
-      replayFrame(replay, frames, getClockSnapshot(), arrivedAt),
+      now === null ? null : watchTime(now),
+      arrivedAt,
+      shown,
     );
+  };
+  const clockIndex = () => frameIndex(frames, position().frame);
   const ticking =
     replay.running !== null && (ongoing || clockIndex() < frames.length - 1);
   const runningIndex = useSyncExternalStore(
@@ -151,12 +200,13 @@ export function useReplay(
   const play = plays[playIndex] ?? null;
   const stage = frame?.stage ?? "result";
   const atEnd = origin === frames.length - 1;
+  const ended = atEnd && !ongoing;
   const revealedId =
     stage === "snap" ? (plays[playIndex - 1]?.id ?? null) : (play?.id ?? null);
   const running = replay.running !== null && (ongoing || !atEnd);
 
   const update = (next: Partial<Replay>) =>
-    setState({ ...replay, ...next, gameId });
+    setState({ ...replay, ...next, gameId, shown });
   const from = (start: ReplayAt | undefined): Partial<Replay> =>
     start === undefined
       ? { frame: null, running: null }
@@ -196,17 +246,24 @@ export function useReplay(
     revealedId,
     atEdge: frames[origin]?.stage === "after",
     running,
-    live: running && ongoing && isLive(replay, frames, index, arrivedAt),
+    live: running && ongoing && isLive(clocked, frames, index, arrivedAt),
     speed: replay.speed,
+    missed: position().missed,
     atStart: origin <= 0,
     atEnd,
+    ended,
     select: (id) =>
       update({ frame: { playId: id, stage: "result" }, running: null }),
-    clear: () => update(idle),
+    clear: () =>
+      update(
+        follows && ongoing
+          ? from(frames.at(-1))
+          : { frame: null, running: null },
+      ),
     run: () =>
       update(
         from(
-          atEnd && !ongoing
+          ended
             ? frames[0]
             : (frame ?? (placeId === null ? frames[0] : after(placeId))),
         ),
@@ -231,6 +288,7 @@ export function useReplay(
         ...(running && frame !== null ? from(frame) : {}),
         speed,
         gameId,
+        shown,
       });
     },
   };

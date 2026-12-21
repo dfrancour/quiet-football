@@ -225,6 +225,11 @@ function readNextDown(end: RawPlay["end"]): Play["nextDown"] {
   return { downDistance, distance: end.distance };
 }
 
+function readTime(iso: string | null | undefined): number | null {
+  const at = Date.parse(iso ?? "");
+  return Number.isNaN(at) ? null : at;
+}
+
 function readPlay(play: RawPlay, sideOfCode: SideOfCode): Play | null {
   const text = cleanPlayText(play.text);
   if (!text) return null;
@@ -249,6 +254,7 @@ function readPlay(play: RawPlay, sideOfCode: SideOfCode): Play | null {
         : playHeadline(play, action, text),
     timeoutBy: kind === "stoppage" ? timeoutCaller(text, sideOfCode) : null,
     text,
+    playedAt: readTime(play.wallclock),
     period,
     clock: play.clock?.displayValue ?? null,
     downDistance:

@@ -5,7 +5,7 @@ import {
   IDLE_REPLAY,
   frameIndex,
   isLive,
-  replayFrame,
+  replayPosition,
   replayFrames,
   skipIndex,
   type Replay,
@@ -27,6 +27,7 @@ function play(id: string, kind: Play["kind"] = "snap"): Play {
     headline: "A play",
     timeoutBy: null,
     text: "A play.",
+    playedAt: null,
     period: 1,
     clock: "10:00",
     downDistance: null,
@@ -53,6 +54,9 @@ function running(overrides: Partial<Replay> = {}): Replay {
     ...overrides,
   };
 }
+
+const replayFrame = (...args: Parameters<typeof replayPosition>) =>
+  replayPosition(...args).frame;
 
 const at = (replay: Replay, now: number | null) => {
   const frame = replayFrame(replay, frames, now);
@@ -281,5 +285,110 @@ describe("isLive", () => {
 
   it("is never live while paused", () => {
     expect(isLive(IDLE_REPLAY, frames, frames.length - 1, () => 0)).toBe(false);
+  });
+});
+
+describe("a backlog", () => {
+  const landed = since + 60_000;
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  /** "a" was there; the rest land together a minute on. */
+  const arrivedAt = (id: string) => (id === "a" ? 0 : landed);
+  const game = (count: number, kind?: Play["kind"]) =>
+    replayFrames(
+      ids.slice(0, count).map((id) => play(id, id === "a" ? "snap" : kind)),
+      true,
+    );
+  const seen = (
+    all: ReturnType<typeof game>,
+    now: number,
+    jumps: boolean,
+    speed: Replay["speed"] = 1,
+  ) => {
+    const { frame, missed } = replayPosition(
+      running({ speed }),
+      all,
+      now,
+      arrivedAt,
+      jumps,
+    );
+    return [frame && `${frame.playId}:${frame.stage}`, missed?.afterId];
+  };
+
+  it("is jumped to its newest play where nothing is hidden, and offered", () => {
+    expect(seen(game(6), landed - 1, true)).toEqual(["a:result", undefined]);
+    expect(seen(game(6), landed, true)).toEqual(["f:result", "a"]);
+    expect(seen(game(6), landed + 60_000, true)).toEqual(["f:after", "a"]);
+  });
+
+  it("is played out, never jumped, where the result is hidden", () => {
+    expect(seen(game(6), landed, false)).toEqual(["b:result", undefined]);
+  });
+
+  it("is not a play or two, nor any number of stoppages", () => {
+    expect(seen(game(3), landed, true)).toEqual(["b:result", undefined]);
+    expect(seen(game(6, "stoppage"), landed, true)).toEqual([
+      "b:result",
+      undefined,
+    ]);
+  });
+
+  it("is not live, and plays at the viewer's speed until it is", () => {
+    const all = game(6);
+    const fast = running({ speed: 5 });
+    expect(isLive(fast, all, 1, arrivedAt)).toBe(false);
+    expect(isLive(fast, all, 7, arrivedAt)).toBe(true);
+    const next = landed + DRAW_MS + HOLD_MS / 5;
+    expect(seen(all, next, false, 5)[0]).toBe("c:snap");
+    expect(seen(all, next + LINE_UP_MS / 5, false, 5)[0]).toBe("c:result");
+  });
+
+  it("stops being offered once live has gone on a while", () => {
+    const after = ["1", "2", "3", "4", "5", "6"];
+    const all = replayFrames(
+      [...ids, ...after].map((id) => play(id)),
+      true,
+    );
+    const each = (id: string) =>
+      after.includes(id) ? landed + Number(id) * 30_000 : arrivedAt(id);
+    const missedAt = (now: number) =>
+      replayPosition(running(), all, now, each, true).missed;
+    expect(missedAt(landed + 5 * 30_000)).toEqual({ afterId: "a" });
+    expect(missedAt(landed + 6 * 30_000)).toBeNull();
+  });
+
+  it("is never leapt over: plays arriving change nothing already shown", () => {
+    // A small fixed generator, so a failure repeats.
+    let seed = 7;
+    const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2 ** 31;
+    for (let round = 0; round < 60; round += 1) {
+      let time = since;
+      const arrivals = new Map<string, number>([["p0", 0]]);
+      for (let n = 1; n < 24; n += 1) {
+        // Mostly a poll or two apart; one in three lands with the last.
+        if (random() > 0.33) time += random() * 40_000;
+        arrivals.set(`p${n}`, time);
+      }
+      const plays = [...arrivals.keys()].map((id) => play(id));
+      const arrived = (id: string) => arrivals.get(id) ?? 0;
+      const replay: Replay = {
+        frame: null,
+        running: { from: { playId: "p0", stage: "snap" }, since },
+        speed: 5,
+      };
+      let last = 0;
+      for (let now = since; now < time + 60_000; now += 250) {
+        const known = plays.filter(({ id }) => arrived(id) <= now);
+        const { frame } = replayPosition(
+          replay,
+          replayFrames(known, true),
+          now,
+          arrived,
+        );
+        const at = Number(frame?.playId.slice(1));
+        expect(at === last || at === last + 1).toBe(true);
+        last = at;
+      }
+      expect(last).toBe(plays.length - 1);
+    }
   });
 });

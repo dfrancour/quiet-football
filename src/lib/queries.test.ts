@@ -1,6 +1,9 @@
+import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { subscribeToClock } from "~/lib/clock";
 import { scoreConfig } from "~/lib/config";
 import {
+  playByPlayQuery,
   weekPollMs,
   weekQuery,
   weekStaleMs,
@@ -8,6 +11,7 @@ import {
 } from "~/lib/queries";
 import { readWeek } from "~/lib/season-sync";
 import { GAME_ID, TEAMS } from "~/lib/test-utils/fixtures";
+import { setPageVisible } from "~/lib/test-utils/page";
 import { makeQueryClient, requestUrl, stubFetch } from "~/lib/test-utils/query";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z");
@@ -54,8 +58,6 @@ function week(data: LoadedBoard, updatedAt = NOW) {
   const state = {
     data,
     dataUpdatedAt: updatedAt,
-    fetchFailureCount: 0,
-    fetchFailureReason: null,
   };
   return {
     /** Whether it is stale this long after it landed, as Query reckons. */
@@ -65,6 +67,7 @@ function week(data: LoadedBoard, updatedAt = NOW) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.localStorage.clear();
@@ -144,5 +147,57 @@ describe("weekQuery", () => {
     });
     expect(set.waiting).toBe(false);
     expect(roundAsked()).toBe(1);
+  });
+});
+
+describe("a poll that fails", () => {
+  /** Seconds from `from` at which the summary was asked for. */
+  async function readsWhileDown(away: boolean) {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const stopClock = subscribeToClock(() => {});
+    let up = true;
+    const at: number[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        at.push(Date.now());
+        await Promise.resolve();
+        if (!up) throw new TypeError("Failed to fetch");
+        return Response.json({ drives: {} });
+      }),
+    );
+    const client = makeQueryClient();
+    client.mount();
+    const stop = new QueryObserver(client, playByPlayQuery(GAME_ID)).subscribe(
+      () => {},
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    if (away) {
+      setPageVisible(false);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    }
+    up = false;
+    at.length = 0;
+    const from = Date.now();
+    if (away) setPageVisible(true);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    stop();
+    stopClock();
+    client.unmount();
+    return at.map((time) => Math.round((time - from) / 1000));
+  }
+
+  it("waits twice as long after each failure in a row", async () => {
+    const reads = await readsWhileDown(false);
+    const waits = reads.slice(1).map((time, index) => time - reads[index]!);
+    expect(waits).toEqual([60, 120, 240, 480]);
+  });
+
+  it("is tried again within seconds when the page has just come back", async () => {
+    const reads = await readsWhileDown(true);
+    expect(reads.slice(0, 4)).toEqual([0, 2, 4, 6]);
+    // Past half a minute it is an outage like any other.
+    expect(reads.filter((time) => time > 32 && time < 300)).toEqual([]);
   });
 });

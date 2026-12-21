@@ -109,22 +109,20 @@ interface BroadcastDelay {
  * the frame stays on the field to browse from. Caught up with a live game
  * there is no speed to choose; the same place holds the delay instead.
  * Behind a live game, or paused short of its newest play, a way to the
- * live action.
+ * live action; just jumped to it past plays that came while the viewer was
+ * away, a way back to them.
  */
 function Transport({
   replay,
   delay,
-  over,
   onWatchLive,
 }: {
   replay: ReplayControls;
   delay?: BroadcastDelay;
-  /** The game is over, so playing from its end starts it again. */
-  over: boolean;
   onWatchLive?: () => void;
 }) {
-  const { running, live, speed, atStart, atEnd } = replay;
-  const again = over && atEnd && !running;
+  const { running, live, speed, missed, atStart, atEnd, ended } = replay;
+  const again = ended && !running;
   return (
     <div className="-my-1 flex items-center gap-0.5">
       <button
@@ -219,6 +217,16 @@ function Transport({
         >
           <LiveDot />
           Live
+        </button>
+      )}
+      {missed && (
+        <button
+          type="button"
+          onClick={() => replay.resume(missed.afterId)}
+          className={TRANSPORT_WORDS}
+          title="Watch the plays you missed"
+        >
+          Catch up
         </button>
       )}
     </div>
@@ -503,7 +511,6 @@ export function GamePlays({
             <Transport
               replay={replay}
               delay={delay}
-              over={!ongoing}
               onWatchLive={onWatchLive}
             />
           ) : (

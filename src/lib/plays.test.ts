@@ -796,6 +796,7 @@ function play(overrides: Partial<Play>): Play {
     headline: "A play",
     timeoutBy: null,
     text: "A play.",
+    playedAt: null,
     period: 1,
     clock: "10:00",
     downDistance: null,

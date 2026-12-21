@@ -24,6 +24,8 @@ const rawPlaySchema = z.object({
   scoringPlay: z.boolean().nullish(),
   isTurnover: z.boolean().nullish(),
   isPenalty: z.boolean().nullish(),
+  /** When it was played, as an ISO time. */
+  wallclock: z.string().nullish(),
   start: rawSpotSchema.nullish(),
   end: rawSpotSchema.nullish(),
   penalty: z
@@ -106,6 +108,8 @@ export interface Play {
   /** Null for anything but a timeout. */
   timeoutBy: "home" | "away" | null;
   text: string;
+  /** When it was played, by ESPN's clock; null if it does not say. */
+  playedAt: number | null;
   period: number | null;
   clock: string | null;
   /** "3rd & 3 at BAL 45" before the snap; null for anything but a snap. */

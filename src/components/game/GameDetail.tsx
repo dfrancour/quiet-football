@@ -31,7 +31,7 @@ import {
 } from "~/hooks/useWatchProgress";
 import { playsInOrder, situationAfterPlay } from "~/lib/plays";
 import { formatDateTime } from "~/lib/dates";
-import { type GameClock } from "~/lib/game-clocks";
+import { gameSettledAt, type GameClock } from "~/lib/game-clocks";
 import { type Drive, type PlayByPlay } from "~/lib/plays.schema";
 import { findRecap, type Recap, type RecapsFile } from "~/lib/recaps";
 import { formatGameClock } from "~/lib/score";
@@ -365,16 +365,19 @@ export function GameDetail({
     stored?.playId ?? null,
   );
   const plays = useMemo(() => playsInOrder(drives ?? []), [drives]);
+  // The scoreboard can call a game before the summary has its last plays.
+  const unfinished = ongoing || summary?.final === false;
   // With the result shown, a game under way is followed from the start: the
-  // newest play as it lands, and the game as it stands between plays.
-  const replay = useReplay(
-    gameId,
-    drives,
-    ongoing,
-    showSpoilers ? null : (stored?.playId ?? null),
+  // newest play as it lands, and the game as it stands between plays. One
+  // seen to end is followed to its last play, and stays there.
+  const sawEnd = gameId !== null && gameSettledAt(gameId) !== null;
+  const replay = useReplay(gameId, drives, {
+    ongoing: unfinished,
+    shown: showSpoilers,
+    follows: showSpoilers && (unfinished || sawEnd),
+    placeId: showSpoilers ? null : (stored?.playId ?? null),
     delayMs,
-    showSpoilers && ongoing,
-  );
+  });
   // Watching is keeping the screen on, until it pauses or ends.
   useWakeLock(replay.running);
   const seenThrough = useKeepWatchProgress(
@@ -382,9 +385,7 @@ export function GameDetail({
     plays,
     stored,
     showSpoilers ? null : replay.revealedId,
-    // Over once the summary says so too: the scoreboard can call a game
-    // before the summary has its last plays.
-    !ongoing && summary?.final === true,
+    !unfinished && summary !== null,
   );
   const limit = showSpoilers ? undefined : seenThrough;
 
@@ -400,7 +401,7 @@ export function GameDetail({
           drives,
           shownPlay,
           shownThrough,
-          !ongoing && shownThrough === plays.at(-1)?.id,
+          !unfinished && shownThrough === plays.at(-1)?.id,
         )
       : null;
 

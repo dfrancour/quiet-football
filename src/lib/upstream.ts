@@ -38,6 +38,14 @@ export function retryAfterOf(error: unknown): number | null {
   return error instanceof UpstreamError ? error.retryAfterMs : null;
 }
 
+/**
+ * Whether the source never answered, as opposed to answering badly: no
+ * network, or a timeout.
+ */
+export function isUnanswered(error: unknown): boolean {
+  return !(error instanceof UpstreamError && error.status !== null);
+}
+
 const RETRY_AFTER_MAX_MS = 60 * 60_000;
 
 /** `Retry-After` as a delay in ms: seconds, or an HTTP date; an hour at most. */
