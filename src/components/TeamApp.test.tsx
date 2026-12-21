@@ -13,6 +13,7 @@ import { catchUpThrough } from "~/lib/spoilers";
 import { TEAMS } from "~/lib/test-utils/fixtures";
 import { stubLeague, type LeagueGame } from "~/lib/test-utils/league";
 import { queryWrapper, requestUrl } from "~/lib/test-utils/query";
+import { recordWatchProgress } from "~/lib/watch-progress";
 import { location, router } from "~/lib/test-utils/setup";
 
 /** Two days after Wild Card weekend. */
@@ -146,6 +147,13 @@ describe("TeamApp", () => {
 
   it("counts the team's record only through the week caught up through", async () => {
     catchUpThrough(2026, 1);
+    await renderTeam();
+    expect(headerRecord()).toBe("Record 1-0");
+  });
+
+  it("counts a game of the next week seen to the end, and none further on", async () => {
+    recordWatchProgress("opener", { playId: null, finished: true });
+    recordWatchProgress("finale", { playId: null, finished: true });
     await renderTeam();
     expect(headerRecord()).toBe("Record 1-0");
   });

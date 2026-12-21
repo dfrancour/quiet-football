@@ -61,13 +61,13 @@ export function catchUpThrough(season: number, week: number): void {
  * is shown, since the result is the one game they add. Going into it once
  * every earlier week is (a playoff game's, the regular season), since they
  * say how every earlier week went. A game still to be played that the
- * viewer is not caught up to shows the records through the week they are,
- * as the standings do; caught up through none, nothing.
+ * viewer is not caught up to shows the records over the games that count
+ * for them, as the standings do; with none counted, nothing.
  */
 export type RecordsShown =
   | { at: "after" }
   | { at: "before" }
-  | { at: "through"; week: number }
+  | { at: "counted" }
   | null;
 
 export function recordsShown(
@@ -75,14 +75,15 @@ export function recordsShown(
   resultShown: boolean,
   through: number,
   totalWeeks: number,
+  anyCounted: boolean,
 ): RecordsShown {
   if (through >= Math.min(game.week - 1, totalWeeks)) {
     return game.status === "final" && resultShown
       ? { at: "after" }
       : { at: "before" };
   }
-  if (game.status === "final" || through === 0) return null;
-  return { at: "through", week: through };
+  if (game.status === "final" || !anyCounted) return null;
+  return { at: "counted" };
 }
 
 /** Null while hidden, for the caller to cover with `Redacted`. */

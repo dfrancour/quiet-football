@@ -5,8 +5,8 @@ import {
   PLAYOFF_SEEDS,
 } from "~/lib/playoff-marks";
 import { type PlayoffMarks } from "~/lib/playoff-marks.schema";
-import { type TeamRecord } from "~/lib/season";
-import { type SeasonFile } from "~/lib/season.schema";
+import { isRegularSeason, type TeamRecord } from "~/lib/season";
+import { type SeasonFile, type SeasonGame } from "~/lib/season.schema";
 import { buildStandings } from "~/lib/standings";
 import {
   type Conference,
@@ -18,8 +18,8 @@ import { rankConference } from "~/lib/tiebreakers";
 
 /**
  * The standings as the league page draws them: the records, and once the
- * season is far enough along, the race for the playoffs, all as of the week
- * the viewer is caught up through.
+ * season is far enough along, the race for the playoffs, all as of the games
+ * that count for the viewer.
  */
 
 /**
@@ -45,23 +45,31 @@ export interface StandingsView {
 
 /** How much of the season the standings may show. */
 export interface StandingsReach {
-  /** The last week counted; infinite for all of it. */
-  through: number;
+  /** Whether a game's result counts for the viewer (`useSpoilers`). */
+  counts: (game: SeasonGame) => boolean;
   raceShown: boolean;
-  /** Whether that is everything there is, so the race is as ESPN has it now. */
-  upToDate: boolean;
 }
 
 /**
- * The day play resumes after a week, in the league's zone: a mark ESPN dates
- * before it was earned by the games through that week.
+ * The day, in the league's zone, of the first finished game that does not
+ * count: a mark ESPN dates before it was earned by the games that do. Null
+ * when every result there is counts, so the race is as ESPN has it now. A
+ * game not yet over holds nothing back, since no mark can rest on it.
  */
-function dayAfterWeek(season: SeasonFile, week: number): string | null {
-  const next = season.games
-    .filter((game) => game.week > week)
+function dayOfFirstUncounted(
+  season: SeasonFile,
+  counts: (game: SeasonGame) => boolean,
+): string | null {
+  const uncounted = season.games
+    .filter(
+      (game) =>
+        game.status === "final" &&
+        isRegularSeason(season, game) &&
+        !counts(game),
+    )
     .map((game) => Date.parse(game.kickoff));
-  return next.length > 0
-    ? isoDay(new Date(Math.min(...next)).toISOString(), LEAGUE_TIME_ZONE)
+  return uncounted.length > 0
+    ? isoDay(new Date(Math.min(...uncounted)).toISOString(), LEAGUE_TIME_ZONE)
     : null;
 }
 
@@ -69,13 +77,10 @@ export function standingsAsShown(
   season: SeasonFile,
   registry: TeamRegistry,
   marks: PlayoffMarks | null,
-  { through, raceShown, upToDate }: StandingsReach,
+  { counts, raceShown }: StandingsReach,
 ): StandingsView[] {
-  const reached = {
-    ...season,
-    games: season.games.filter((game) => game.week <= through),
-  };
-  const before = upToDate ? null : dayAfterWeek(season, through);
+  const reached = { ...season, games: season.games.filter(counts) };
+  const before = dayOfFirstUncounted(season, counts);
 
   return buildStandings(reached, registry).map(({ conference, divisions }) => {
     const field = raceShown

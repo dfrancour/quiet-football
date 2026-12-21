@@ -99,14 +99,7 @@ function HomeView({ registry, data }: HomeViewProps) {
   const season = seasonFile.season;
   const totalWeeks = seasonFile.totalWeeks;
   const spoilers = useSeasonSpoilers(seasonFile);
-  const {
-    through,
-    showAll,
-    standingsThrough,
-    upToDate,
-    raceShown,
-    currentWeek,
-  } = spoilers;
+  const { through, showAll, counts, raceShown, currentWeek } = spoilers;
 
   const favorites = useFavoriteTeamIds(registry);
 
@@ -123,13 +116,8 @@ function HomeView({ registry, data }: HomeViewProps) {
 
   // The standings stand where the viewer is.
   const standings = useMemo(
-    () =>
-      standingsAsShown(seasonFile, registry, marks, {
-        through: standingsThrough,
-        raceShown,
-        upToDate,
-      }),
-    [seasonFile, registry, marks, standingsThrough, raceShown, upToDate],
+    () => standingsAsShown(seasonFile, registry, marks, { counts, raceShown }),
+    [seasonFile, registry, marks, counts, raceShown],
   );
   const games = useMemo(
     () => buildLeagueGames(seasonFile, registry),
@@ -159,8 +147,9 @@ function HomeView({ registry, data }: HomeViewProps) {
   );
   const recaps = useRecaps(seasonFile, registry, recapGames);
   const recordsFor = useCallback(
-    (game: WeekGame) => weekGameRecords(seasonFile, game, recordsAt(game)),
-    [seasonFile, recordsAt],
+    (game: WeekGame) =>
+      weekGameRecords(seasonFile, game, recordsAt(game), counts),
+    [seasonFile, recordsAt, counts],
   );
   const bracket = useMemo(
     () => buildBracket(seasonFile, registry, marks),
@@ -270,7 +259,7 @@ function HomeView({ registry, data }: HomeViewProps) {
             </h2>
             <StandingsTables
               standings={standings}
-              showSpoilers={standingsThrough > 0}
+              showSpoilers={spoilers.anyCounted}
               highlighted={highlighted}
               favorites={favorites}
               onPoint={setPointed}

@@ -131,12 +131,16 @@ export function weekGameRecords(
   season: SeasonFile,
   game: WeekGame,
   shown: RecordsShown,
+  counts: (game: GateGame) => boolean,
 ): { away: TeamRecord; home: TeamRecord } | null {
   if (shown === null) return null;
   const sideRecord = (side: WeekSide) =>
-    recordAsShown(season, shown, side.team.teamId, {
-      before: side.recordBefore,
-      after: side.recordAfter,
-    });
+    recordAsShown(
+      season,
+      shown,
+      side.team.teamId,
+      { before: side.recordBefore, after: side.recordAfter },
+      counts,
+    );
   return { away: sideRecord(game.away), home: sideRecord(game.home) };
 }

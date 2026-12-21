@@ -16,6 +16,7 @@ const state: CaughtUpState = {
   settledThrough: 19,
   currentWeek: 20,
   inProgress: null,
+  games: [],
 };
 
 function through(week: number, overrides: Partial<CaughtUpState> = {}) {
@@ -51,15 +52,13 @@ describe("useSpoilers", () => {
   it("shows the playoff race once Week 11 is over and caught up through", () => {
     expect(through(10).current.raceShown).toBe(false);
     expect(through(11).current.raceShown).toBe(true);
-    expect(through(11).current.upToDate).toBe(false);
-    expect(through(18).current.upToDate).toBe(true);
     // With everything shown, the league's own week decides.
     setShowAll(true);
     expect(through(0, { settledThrough: 10 }).current.raceShown).toBe(false);
     expect(through(0, { settledThrough: 11 }).current.raceShown).toBe(true);
   });
 
-  it("counts a team's record only through the week caught up through", () => {
+  it("counts a team's record through the week caught up through", () => {
     const won = (gameId: string, week: number) =>
       makeTeamGame({
         gameId,
@@ -68,11 +67,44 @@ describe("useSpoilers", () => {
         result: { teamScore: 20, opponentScore: 10, outcome: "win" },
       });
     const games = [won("a", 6), won("b", 7), won("c", 8)];
-    expect(through(0).current.recordThrough(games)).toBeNull();
-    expect(through(7).current.recordThrough(games)).toEqual({
+    expect(through(0).current.recordCounted(games)).toBeNull();
+    expect(through(7).current.recordCounted(games)).toEqual({
       wins: 2,
       losses: 0,
       ties: 0,
+    });
+  });
+
+  describe("a game seen to the end", () => {
+    it("counts in the week after the one caught up through, and no further on", () => {
+      recordWatchProgress("next", { playId: null, finished: true });
+      recordWatchProgress("later", { playId: null, finished: true });
+      recordWatchProgress("partly", { playId: "p1", finished: false });
+      const { counts } = through(7).current;
+      expect(counts({ gameId: "old", week: 7 })).toBe(true);
+      expect(counts({ gameId: "next", week: 8 })).toBe(true);
+      expect(counts({ gameId: "unseen", week: 8 })).toBe(false);
+      expect(counts({ gameId: "partly", week: 8 })).toBe(false);
+      // Seen, so shown, but the week between is missing from the table.
+      expect(counts({ gameId: "later", week: 9 })).toBe(false);
+      expect(through(7).current.isShown({ gameId: "later", week: 9 })).toBe(
+        true,
+      );
+    });
+
+    it("uncovers the records with no week caught up through", () => {
+      const games = [
+        { gameId: "w1", week: 1 },
+        { gameId: "w2", week: 2 },
+      ];
+      recordWatchProgress("w2", { playId: null, finished: true });
+      expect(through(0, { games }).current.anyCounted).toBe(false);
+      recordWatchProgress("w1", { playId: null, finished: true });
+      const result = through(0, { games });
+      expect(result.current.anyCounted).toBe(true);
+      expect(
+        result.current.recordsAt({ gameId: "x", week: 5, status: "scheduled" }),
+      ).toEqual({ at: "counted" });
     });
   });
 
@@ -138,6 +170,16 @@ describe("useSpoilers", () => {
       expect(result.current.through).toBe(12);
       expect(result.current.isShown({ gameId: "d2", week: 20 })).toBe(true);
     });
+
+    it("counts its games from the week before, and no further back", () => {
+      const result = through(19, { inProgress });
+      act(() => result.current.catchUp(20));
+      expect(result.current.counts({ gameId: "d2", week: 20 })).toBe(true);
+      act(() => result.current.catchUp(19));
+      expect(result.current.counts({ gameId: "d2", week: 20 })).toBe(true);
+      act(() => result.current.catchUp(18));
+      expect(result.current.counts({ gameId: "d2", week: 20 })).toBe(false);
+    });
   });
 
   it("shows a live game the viewer is at the newest play of", () => {
@@ -174,13 +216,12 @@ describe("useSpoilers", () => {
           status: "scheduled",
         }),
       ).toEqual({ at: "before" });
-      expect(result.current.recordThrough([won("a", 6), won("b", 9)])).toEqual({
+      expect(result.current.recordCounted([won("a", 6), won("b", 9)])).toEqual({
         wins: 2,
         losses: 0,
         ties: 0,
       });
-      expect(result.current.standingsThrough).toBe(Number.POSITIVE_INFINITY);
-      expect(result.current.upToDate).toBe(true);
+      expect(result.current.counts({ gameId: "x", week: 12 })).toBe(true);
     });
 
     it("leaves the week caught up through and every place as they were", () => {

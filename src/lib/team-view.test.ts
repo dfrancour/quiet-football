@@ -246,30 +246,37 @@ describe("teamGameRecords", () => {
     TEAMS.MIN.teamId,
   ).games;
 
+  const all = () => true;
+
   it("names the records before or after the game", () => {
     if (!opener) throw new Error("no opener");
     expect(
-      teamGameRecords(season, TEAMS.MIN.teamId, opener, { at: "after" }),
+      teamGameRecords(season, TEAMS.MIN.teamId, opener, { at: "after" }, all),
     ).toEqual({
       team: { wins: 1, losses: 0, ties: 0 },
       opponent: { wins: 0, losses: 1, ties: 0 },
     });
     expect(
-      teamGameRecords(season, TEAMS.MIN.teamId, opener, { at: "before" }),
+      teamGameRecords(season, TEAMS.MIN.teamId, opener, { at: "before" }, all),
     ).toEqual({
       team: { wins: 0, losses: 0, ties: 0 },
       opponent: { wins: 0, losses: 0, ties: 0 },
     });
-    expect(teamGameRecords(season, TEAMS.MIN.teamId, opener, null)).toBeNull();
+    expect(
+      teamGameRecords(season, TEAMS.MIN.teamId, opener, null, all),
+    ).toBeNull();
   });
 
-  it("counts both sides through a week for a game further on", () => {
+  it("counts both sides over the games that count for a game further on", () => {
     if (!rematch) throw new Error("no rematch");
     expect(
-      teamGameRecords(season, TEAMS.MIN.teamId, rematch, {
-        at: "through",
-        week: 1,
-      }),
+      teamGameRecords(
+        season,
+        TEAMS.MIN.teamId,
+        rematch,
+        { at: "counted" },
+        (game) => game.week <= 1,
+      ),
     ).toEqual({
       team: { wins: 1, losses: 0, ties: 0 },
       opponent: { wins: 0, losses: 1, ties: 0 },

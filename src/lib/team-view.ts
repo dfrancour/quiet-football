@@ -143,17 +143,27 @@ export function teamGameRecords(
   teamId: string,
   game: TeamGame,
   shown: RecordsShown,
+  counts: (game: GateGame) => boolean,
 ): { team: TeamRecord; opponent: TeamRecord } | null {
   if (shown === null) return null;
   return {
-    team: recordAsShown(season, shown, teamId, {
-      before: game.recordsBefore.team,
-      after: game.recordsAfter.team,
-    }),
-    opponent: recordAsShown(season, shown, game.opponent.teamId, {
-      before: game.recordsBefore.opponent,
-      after: game.recordsAfter.opponent,
-    }),
+    team: recordAsShown(
+      season,
+      shown,
+      teamId,
+      { before: game.recordsBefore.team, after: game.recordsAfter.team },
+      counts,
+    ),
+    opponent: recordAsShown(
+      season,
+      shown,
+      game.opponent.teamId,
+      {
+        before: game.recordsBefore.opponent,
+        after: game.recordsAfter.opponent,
+      },
+      counts,
+    ),
   };
 }
 

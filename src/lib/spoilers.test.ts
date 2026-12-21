@@ -158,34 +158,43 @@ describe("recordsShown", () => {
   const final = (week: number) => ({ week, status: "final" as const });
 
   it("shows a week's records going in once every week before is", () => {
-    expect(recordsShown(upcoming(1), false, 0, 18)).toEqual({ at: "before" });
-    expect(recordsShown(upcoming(8), false, 7, 18)).toEqual({ at: "before" });
-    expect(recordsShown(final(8), false, 7, 18)).toEqual({ at: "before" });
+    expect(recordsShown(upcoming(1), false, 0, 18, false)).toEqual({
+      at: "before",
+    });
+    expect(recordsShown(upcoming(8), false, 7, 18, true)).toEqual({
+      at: "before",
+    });
+    expect(recordsShown(final(8), false, 7, 18, true)).toEqual({
+      at: "before",
+    });
   });
 
   it("counts a game's own result once it is shown", () => {
-    expect(recordsShown(final(1), true, 1, 18)).toEqual({ at: "after" });
-    expect(recordsShown(final(8), true, 7, 18)).toEqual({ at: "after" });
+    expect(recordsShown(final(1), true, 1, 18, true)).toEqual({ at: "after" });
+    expect(recordsShown(final(8), true, 7, 18, true)).toEqual({ at: "after" });
   });
 
-  it("shows a game to come the records through the week caught up through", () => {
-    expect(recordsShown(upcoming(12), false, 7, 18)).toEqual({
-      at: "through",
-      week: 7,
+  it("shows a game to come the records over the games that count", () => {
+    expect(recordsShown(upcoming(12), false, 7, 18, true)).toEqual({
+      at: "counted",
     });
-    expect(recordsShown(upcoming(12), false, 0, 18)).toBeNull();
+    expect(recordsShown(upcoming(12), false, 0, 18, false)).toBeNull();
+    // Caught up through no week, but a game of Week 1 seen to the end.
+    expect(recordsShown(upcoming(12), false, 0, 18, true)).toEqual({
+      at: "counted",
+    });
   });
 
   it("shows a played game past the week caught up through no records", () => {
-    expect(recordsShown(final(9), false, 7, 18)).toBeNull();
+    expect(recordsShown(final(9), false, 7, 18, true)).toBeNull();
     // Seen to the end, it still says how the week between went.
-    expect(recordsShown(final(9), true, 7, 18)).toBeNull();
+    expect(recordsShown(final(9), true, 7, 18, true)).toBeNull();
   });
 
   it("shows a playoff game's once the regular season is", () => {
-    expect(recordsShown(upcoming(20), false, 18, 18)).toEqual({
+    expect(recordsShown(upcoming(20), false, 18, 18, true)).toEqual({
       at: "before",
     });
-    expect(recordsShown(final(19), false, 17, 18)).toBeNull();
+    expect(recordsShown(final(19), false, 17, 18, true)).toBeNull();
   });
 });

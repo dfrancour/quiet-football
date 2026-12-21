@@ -115,15 +115,15 @@ export function recordsAround(
   return around;
 }
 
-/** A team's regular-season record from the finals of weeks through `week`. */
-export function recordThroughWeek(
+/** A team's regular-season record from the finals that count for the viewer. */
+export function recordCounted(
   season: SeasonFile,
   teamId: string,
-  week: number,
+  counts: (game: SeasonGame) => boolean,
 ): TeamRecord {
   let record = NO_RECORD;
   for (const game of season.games) {
-    if (game.week > week || !isRegularSeason(season, game)) continue;
+    if (!counts(game) || !isRegularSeason(season, game)) continue;
     for (const side of ["home", "away"] as const) {
       const outcome =
         game[side].teamId === teamId ? finalOutcome(game, side) : null;
@@ -139,13 +139,14 @@ export function recordAsShown(
   shown: NonNullable<RecordsShown>,
   teamId: string,
   around: RecordsAround,
+  counts: (game: SeasonGame) => boolean,
 ): TeamRecord {
   switch (shown.at) {
     case "after":
       return around.after;
     case "before":
       return around.before;
-    case "through":
-      return recordThroughWeek(season, teamId, shown.week);
+    case "counted":
+      return recordCounted(season, teamId, counts);
   }
 }

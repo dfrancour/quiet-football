@@ -136,15 +136,19 @@ conference itself.
 ### The playoff race stands where the viewer is
 
 `standingsAsShown()` (`src/lib/playoff-race.ts`) adds the race to the
-standings, all of it as of the week caught up through:
+standings, all of it as of the games that count for the viewer (`counts`,
+see "Spoilers are hidden by default"):
 
-- the seeds (`PLAYOFF_SEEDS`, seven) are derived from the games through that
-  week, so they always agree with the records beside them
+- the seeds (`PLAYOFF_SEEDS`, seven) are derived from those games, so they
+  always agree with the records beside them
 - ESPN's marks describe the present, but it dates each one
-  (`clinchDivisionDate`, `eliminatedDate`), so a mark counts through a week if
-  it was earned before the first game of any later week. A viewer with
-  everything shown, or caught up through the regular season (`upToDate`),
-  takes them as they are now. A mark with no date, as in the seasons before
+  (`clinchDivisionDate`, `eliminatedDate`, the day of the game that decided
+  it, in the league's zone), so a mark is shown if it was earned before the
+  day of the first finished game that does not count
+  (`dayOfFirstUncounted()`). Two games of one day, one seen: a mark of that
+  day waits for the other. A game not yet over holds nothing back, since no
+  mark can rest on it. A viewer for whom every finished game counts takes
+  the marks as they are now. A mark with no date, as in the seasons before
   2026, is shown only then
 
 The race starts once Week 11 is over (`RACE_FROM_WEEK`) and the viewer is
@@ -708,16 +712,19 @@ reveal a result the viewer has not watched or uncovered. This covers more
 than scores:
 
 - the W/L letter: `resultVisibility()` collapses a played game to `"Final"`
-- records: a team's is counted only through the week caught up through, and
-  the records beside a game are the ones after it once its result is shown
-  (Week 1's read 1-0), going into it once every week before it is, and for
-  a game still to come that the viewer is not caught up to, the records
-  through the week caught up through, as the standings count them
-  (`recordsShown()`); caught up through none, a game further on has none
-- the standings: built from the weeks caught up through only; caught up
-  through none, every figure is masked and divisions are listed
+- records: a team's is counted over the games that **count** (`counts`,
+  `useSpoilers`): those of the weeks caught up through, and of the week
+  after, each game seen to the end. A game seen further on is shown but
+  does not count, since the weeks between are missing from the table it
+  would join. The records beside a game are the ones after it once its
+  result is shown (Week 1's read 1-0), going into it once every week before
+  it is, and for a game still to come that the viewer is not caught up to,
+  the records over the games that count, as the standings count them
+  (`recordsShown()`); with none counted, a game further on has none
+- the standings: built from the games that count only; with none counted
+  (`anyCounted`), every figure is masked and divisions are listed
   alphabetically, since order reveals results. The playoff
-  race stands at the same week: seeds from its games, and ESPN's clinches
+  race stands on the same games: seeds from them, and ESPN's clinches
   and eliminations by the day they were earned
 - playoff matchups: see below
 - **emphasis**: `ScoreLine`'s `leading` prop must stay false while scores are
@@ -757,9 +764,12 @@ The week in progress is offered too, once a game in it is over
 named "Week 7 so far". Picking it catches up through every settled week and
 marks that week's finished games **seen to the end** (`finishGames()`), the
 same place a watched game reaches, so nothing new is stored: a game that
-ends later stays covered, the cell is hatched again until picked, and the
-record and standings still stop at the week caught up through. The games
-stay seen if the viewer goes back, as any game seen to the end does.
+ends later stays covered and uncounted, and the cell is hatched again
+until picked. The record and standings count those games with the weeks
+caught up through, as they do any game of the next week seen to the end.
+The games stay seen if the viewer goes back, as any game seen to the end
+does, so they still count for a viewer who picks the last settled week,
+and no longer for one who goes further back.
 
 It is kept per season in `localStorage` (`catchUpThrough()` in
 `src/lib/spoilers.ts`, read by `useSpoilers`); changing it recomputes the
@@ -785,9 +795,8 @@ standings, seeds and playoff matchups included, and a game that kicks off
 later shows its score from the first snap. It is a preference, kept in
 `localStorage` (`spoilers-shown`, `setShowAll()` in `src/lib/spoilers.ts`)
 and not per season, and `useSpoilers` applies it: `isShown`, `isOpen`,
-`showsRecordsBefore` and `recordThrough` all answer "shown", and the home
-page reads `standingsThrough`, `raceShown` and `upToDate` rather than the
-week.
+`counts`, `recordsAt` and `recordCounted` all answer "shown", and the home
+page reads `counts`, `anyCounted` and `raceShown` rather than the week.
 
 It changes only what is drawn. The week caught up through and every game's
 place stay as they were (watching with everything shown moves no place),
@@ -866,8 +875,8 @@ stored in the browser). Watching a replay, following live and uncovering are
 all ways of moving it; nothing past it is shown. Once the place reaches the
 end of a game that is over, the game is **seen to the end** (`finished`), and
 `isShown` treats it like a week caught up through: panel, schedule rows and
-playoff gates show its result. The record and standings still stop at the
-week caught up through. Over means the summary says so as well as the
+playoff gates show its result. The record and standings count it if it is
+in the week after the one caught up through (`counts`). Over means the summary says so as well as the
 scoreboard, since the scoreboard can call a game before the summary has its
 last plays.
 

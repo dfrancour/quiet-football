@@ -82,7 +82,7 @@ function TeamView({ registry, data, team }: TeamViewProps) {
   const sideways = useSideways();
 
   const spoilers = useSeasonSpoilers(seasonFile);
-  const { isOpen, recordThrough, recordsAt } = spoilers;
+  const { isOpen, counts, recordCounted, recordsAt } = spoilers;
 
   const fullSchedule = useMemo(
     () => buildTeamSchedule(seasonFile, registry, team.teamId),
@@ -154,8 +154,8 @@ function TeamView({ registry, data, team }: TeamViewProps) {
   );
 
   const record = useMemo(
-    () => recordThrough(schedule.games),
-    [recordThrough, schedule.games],
+    () => recordCounted(schedule.games),
+    [recordCounted, schedule.games],
   );
 
   const openingGameId = useMemo(
@@ -199,8 +199,9 @@ function TeamView({ registry, data, team }: TeamViewProps) {
         team.teamId,
         selectedGame,
         recordsAt(selectedGame),
+        counts,
       ),
-    [seasonFile, team.teamId, selectedGame, recordsAt],
+    [seasonFile, team.teamId, selectedGame, recordsAt, counts],
   );
 
   const selectedPhase =

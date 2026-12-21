@@ -17,7 +17,7 @@ interface ScoreLineProps {
   /** Timeouts left this half, shown as pips. Leave unset to show none. */
   timeouts?: number | null;
   /**
-   * A record, e.g. "3-1": after the game, going in, or as far as caught up
+   * A record, e.g. "3-1": after the game, going in, or over the games that count
    * (`recordsShown`). Leave unset while spoilers are hidden.
    */
   record?: string | null;

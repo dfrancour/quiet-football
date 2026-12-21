@@ -12,6 +12,7 @@ import { catchUpThrough, setShowAll } from "~/lib/spoilers";
 import { TEAMS } from "~/lib/test-utils/fixtures";
 import { stubLeague, type LeagueGame } from "~/lib/test-utils/league";
 import { queryWrapper, requestUrl } from "~/lib/test-utils/query";
+import { recordWatchProgress } from "~/lib/watch-progress";
 
 const NOW = Date.parse("2026-10-16T12:00:00Z");
 
@@ -105,6 +106,28 @@ describe("HomeApp", () => {
     expect(rows(north)).toEqual(["Bears ", "Lions ", "Packers ", "Vikings "]);
     expect(within(north).queryByText(/\d-\d/)).not.toBeInTheDocument();
     expect(within(north).queryByTitle(/Seed/)).not.toBeInTheDocument();
+  });
+
+  it("counts a game of the next week once it is seen to the end", async () => {
+    catchUpThrough(2026, 1);
+    recordWatchProgress("w2a", { playId: null, finished: true });
+    // Seen too, but two weeks on: the week between is not.
+    recordWatchProgress("w3b", { playId: null, finished: true });
+    const { north } = await renderLeague();
+    const bears = rows(north).find((row) => row.startsWith("Bears"));
+    expect(bears).toContain("1-1");
+    expect(rows(north).find((row) => row.startsWith("Vikings"))).toContain(
+      "1-1",
+    );
+  });
+
+  it("uncovers the standings on a game of Week 1 seen to the end", async () => {
+    recordWatchProgress("w1a", { playId: null, finished: true });
+    const { north } = await renderLeague();
+    expect(rows(north).find((row) => row.startsWith("Vikings"))).toContain(
+      "1-0",
+    );
+    expect(rows(north).find((row) => row.startsWith("Bears"))).toContain("0-0");
   });
 
   it("counts the standings only through the week caught up through", async () => {
