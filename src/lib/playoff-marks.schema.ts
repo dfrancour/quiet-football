@@ -4,6 +4,10 @@ export interface PlayoffMark {
   seed: number | null;
   /** ESPN's code: `x`, `y`, `z`, `*`, `**` or `e`. */
   clincher: string | null;
+  /** The day it clinched the division, "2026-12-19"; seasons before 2026 have none. */
+  clinchedDivisionOn?: string;
+  /** The day it was eliminated, likewise. */
+  eliminatedOn?: string;
 }
 
 /** A season's marks, by team id, as ESPN last reported them. */

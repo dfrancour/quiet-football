@@ -19,6 +19,7 @@ import {
 } from "~/lib/spoilers";
 import { type GameStatus, type SeasonFile } from "~/lib/season.schema";
 import { type TeamGame } from "~/lib/team-view";
+import { RACE_FROM_WEEK } from "~/lib/playoff-race";
 import { clearWatchProgress, finishGames } from "~/lib/watch-progress";
 import {
   currentWeek as leagueWeek,
@@ -163,8 +164,10 @@ export function useSpoilers({
 
   /** The last week the standings count; every week while showing all. */
   const standingsThrough = showAll ? Number.POSITIVE_INFINITY : through;
-  /** ESPN's seeds and clinch codes describe the present: the whole regular season. */
-  const marksShown = showAll || through >= totalWeeks;
+  /** Whether they count every result there is, as ESPN's own standings do. */
+  const upToDate = showAll || through >= totalWeeks;
+  /** The playoff race waits for enough of the season to be over, and seen. */
+  const raceShown = (showAll ? settledThrough : through) >= RACE_FROM_WEEK;
 
   return useMemo(
     () => ({
@@ -172,7 +175,8 @@ export function useSpoilers({
       showAll,
       setShowAll,
       standingsThrough,
-      marksShown,
+      upToDate,
+      raceShown,
       settledThrough,
       currentWeek,
       totalWeeks,
@@ -188,7 +192,8 @@ export function useSpoilers({
       through,
       showAll,
       standingsThrough,
-      marksShown,
+      upToDate,
+      raceShown,
       settledThrough,
       currentWeek,
       totalWeeks,

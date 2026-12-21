@@ -18,7 +18,7 @@ export const scoreConfig = {
    * teams, but a mark or color may be redrawn.
    */
   teamsStaleMs: 7 * 24 * 60 * 60_000,
-  /** How long ESPN's standings, read for playoff seeds and clinch codes, are trusted. */
+  /** How long ESPN's standings, read for clinches and playoff seeds, are trusted. */
   marksStaleMs: 30 * 60_000,
   /**
    * How often a final game still without a recap re-reads the season's

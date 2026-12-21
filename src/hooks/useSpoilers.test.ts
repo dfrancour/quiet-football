@@ -48,6 +48,17 @@ describe("useSpoilers", () => {
     expect(through(19).current.isOpen(gate)).toBe(true);
   });
 
+  it("shows the playoff race once Week 11 is over and caught up through", () => {
+    expect(through(10).current.raceShown).toBe(false);
+    expect(through(11).current.raceShown).toBe(true);
+    expect(through(11).current.upToDate).toBe(false);
+    expect(through(18).current.upToDate).toBe(true);
+    // With everything shown, the league's own week decides.
+    setShowAll(true);
+    expect(through(0, { settledThrough: 10 }).current.raceShown).toBe(false);
+    expect(through(0, { settledThrough: 11 }).current.raceShown).toBe(true);
+  });
+
   it("counts a team's record only through the week caught up through", () => {
     const won = (gameId: string, week: number) =>
       makeTeamGame({
@@ -169,7 +180,7 @@ describe("useSpoilers", () => {
         ties: 0,
       });
       expect(result.current.standingsThrough).toBe(Number.POSITIVE_INFINITY);
-      expect(result.current.marksShown).toBe(true);
+      expect(result.current.upToDate).toBe(true);
     });
 
     it("leaves the week caught up through and every place as they were", () => {

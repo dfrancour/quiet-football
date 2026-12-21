@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildStandings, winPct } from "~/lib/standings";
+import { winPct } from "~/lib/season";
+import { buildStandings } from "~/lib/standings";
 import {
   REGISTRY,
   TEAMS,

@@ -48,8 +48,10 @@ link to another season's game opens on the team's default.
 - **Future game:** kickoff time, countdown, broadcast and venue.
 
 In the postseason the week chooser adds each round as it is set (`WC`, `DIV`,
-`CONF`, `SB`), and a playoff week shows the bracket beside its games. The
-standings carry ESPN's playoff seeds and clinch marks (`x`, `y`, `z`, `e`).
+`CONF`, `SB`), and a playoff week shows the bracket beside its games. From
+Week 11 the standings carry the playoff race: seeds 1 to 7, a check for a
+division won, and eliminated teams faded, as of the week you are caught up
+through.
 
 ### Spoiler-free by default
 

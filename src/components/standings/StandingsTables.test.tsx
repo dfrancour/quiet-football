@@ -1,9 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import {
-  StandingsTables,
-  type StandingsView,
-} from "~/components/standings/StandingsTables";
+import { StandingsTables } from "~/components/standings/StandingsTables";
+import { type StandingsView } from "~/lib/playoff-race";
 import { TEAMS } from "~/lib/test-utils/fixtures";
 
 const standings: StandingsView[] = [
@@ -16,12 +14,16 @@ const standings: StandingsView[] = [
           {
             team: TEAMS.MIN,
             record: { wins: 5, losses: 0, ties: 0 },
-            mark: { seed: 1, clincher: "z" },
+            seed: 5,
+            clinchedDivision: true,
+            eliminated: false,
           },
           {
             team: TEAMS.CHI,
             record: { wins: 3, losses: 2, ties: 0 },
-            mark: { seed: 9, clincher: null },
+            seed: null,
+            clinchedDivision: false,
+            eliminated: true,
           },
         ],
       },
@@ -57,22 +59,35 @@ describe("StandingsTables", () => {
     expect(within(table).getByText("3-2")).toBeInTheDocument();
   });
 
-  it("marks the playoff race: seeds in the field and clinch codes", () => {
+  it("marks the playoff race: seeds, a division won, and who is out", () => {
     const table = renderStandings(true);
-    expect(within(table).getByTitle("Seed 1")).toHaveTextContent("1");
-    expect(within(table).getByTitle("Clinched the division")).toHaveTextContent(
-      "z",
-    );
-    // Ninth is out of the field.
-    expect(within(table).queryByText("9")).not.toBeInTheDocument();
+    const [min, chi] = within(table).getAllByRole("row");
+    expect(within(min!).getByText("Seed 5, wild card")).toBeInTheDocument();
+    expect(within(min!).getByText("Clinched the division")).toBeInTheDocument();
+    expect(within(min!).queryByText("Eliminated")).not.toBeInTheDocument();
+    expect(within(chi!).queryByText(/Seed/)).not.toBeInTheDocument();
+    expect(within(chi!).getByText("Eliminated")).toBeInTheDocument();
+    expect(within(chi!).getByRole("link")).toHaveClass("text-ink-faint");
+  });
+
+  it("keeps an eliminated favorite readable on its tint", () => {
+    const table = renderStandings(true, {
+      favorites: new Set([TEAMS.CHI.teamId]),
+    });
+    const [, chi] = within(table).getAllByRole("row");
+    expect(within(chi!).getByRole("link")).toHaveClass("text-ink-muted");
   });
 
   it("masks every figure and the order while spoilers are hidden", () => {
     const table = renderStandings(false);
     // Alphabetical, so the order does not give the table away either.
     expect(teamOrder(table)).toEqual(["/team/CHI", "/team/MIN"]);
-    expect(within(table).queryByTitle("Seed 1")).not.toBeInTheDocument();
-    expect(within(table).queryByText("z")).not.toBeInTheDocument();
+    expect(
+      within(table).queryByText(/Seed|Clinched|Eliminated/),
+    ).not.toBeInTheDocument();
+    for (const link of within(table).getAllByRole("link")) {
+      expect(link).toHaveClass("text-ink");
+    }
     expect(within(table).queryByText("5-0")).not.toBeInTheDocument();
     expect(within(table).getAllByRole("img", { name: "Hidden" })).toHaveLength(
       2,
@@ -83,7 +98,9 @@ describe("StandingsTables", () => {
     const line = (team: (typeof TEAMS)[keyof typeof TEAMS]) => ({
       team,
       record: { wins: 0, losses: 0, ties: 0 },
-      mark: null,
+      seed: null,
+      clinchedDivision: false,
+      eliminated: false,
     });
     render(
       <StandingsTables

@@ -103,12 +103,14 @@ week is polled, so it is asked of ESPN within a poll of that week settling.
 Records and standings count the regular season only (`isRegularSeason()`);
 a playoff game's `recordsBefore` is the record the team finished with.
 
-### Standings are derived; seeds and clinching are ESPN's
+### Standings and seeds are derived; clinching is ESPN's
 
 `buildStandings()` (`src/lib/standings.ts`) computes W, L, T and Pct
-from the regular season's finals. Within a division it applies the NFL
-tiebreakers in order — head-to-head, division record, common games,
-conference record — pairwise, and stops there.
+from the regular season's finals. `rankDivision()` and `rankConference()`
+(`src/lib/tiebreakers.ts`) order a division and seed a conference by the
+NFL's tiebreakers, multi-team ties included, as far as strength of schedule.
+The points and touchdown steps after that are left out; a tie that deep
+falls to more wins, then the name.
 
 Conference and division live on the team. The registry is built from ESPN's
 standings endpoint (`teamRegistryFromEspn()`, `src/lib/team-fetch.ts`), which
@@ -121,13 +123,31 @@ plays. The registry is saved for
 the next visit and trusted for `teamsStaleMs`, so a return visit asks for
 the standings only when the marks are shown.
 
-Playoff seeds and clinch codes (`x`, `y`, `z`, `*`, `**`, `e`) are not derived:
-they need the full multi-team tiebreakers and every remaining result.
-`playoffMarksQuery` reads them off the same standings payload
-(`src/lib/playoff-marks.ts`), so one request serves both, and only while a
-page can show them (`usePlayoffMarks(season, wanted)`): the standings caught
-up through the regular season, or the bracket. The standings show a seed only
-inside the field (`PLAYOFF_SEEDS`, seven).
+Who has clinched and who is eliminated is not derived: it takes every
+remaining result to work out. `playoffMarksQuery` reads it off the same
+standings payload (`src/lib/playoff-marks.ts`), so one request serves both,
+and only while a page can show it (`usePlayoffMarks(season, wanted)`): the
+standings once they show the race, or the bracket, which is seeded by ESPN's
+seeds. ESPN lists teams only under their divisions, never under the
+conference itself.
+
+### The playoff race stands where the viewer is
+
+`standingsAsShown()` (`src/lib/playoff-race.ts`) adds the race to the
+standings, all of it as of the week caught up through:
+
+- the seeds (`PLAYOFF_SEEDS`, seven) are derived from the games through that
+  week, so they always agree with the records beside them
+- ESPN's marks describe the present, but it dates each one
+  (`clinchDivisionDate`, `eliminatedDate`), so a mark counts through a week if
+  it was earned before the first game of any later week. A viewer with
+  everything shown, or caught up through the regular season (`upToDate`),
+  takes them as they are now. A mark with no date, as in the seasons before
+  2026, is shown only then
+
+The race starts once Week 11 is over (`RACE_FROM_WEEK`) and the viewer is
+caught up through it, or has everything shown (`raceShown`). Before that most
+of a conference is within two games of the last place and a seed says little.
 
 ### One query per week is the source of truth
 
@@ -327,8 +347,16 @@ every week as a sheet in rows of nine, the rounds beneath.
 
 The standings are laid out NFC and AFC side by side, North, East, South, West
 down each; a row links to the team on the week the schedule shows (a bye week
-included), and shows each team's record, ESPN's seed inside the field and its
-clinch code (no Pct or streak). The table stays in view beside a long week.
+included), and shows each team's record (no Pct or streak). The table stays in
+view beside a long week.
+
+Once the race is shown, a seed leads the row of each of the seven teams in
+the field, as quiet as the record; a team that has won its division has a
+check after its name; and an eliminated team fades, logo and all. The check
+means the division and nothing else: a place clinched without it is not
+marked. There is no legend, no wild card table and no letter code, so
+anything added must read without one. The check and record never shrink; a
+long name is cut short instead.
 
 The schedule says who plays when; the bracket (`buildBracket()`,
 `src/lib/playoffs.ts`) shows how the postseason flows. Each conference is a
@@ -675,9 +703,9 @@ than scores:
   (`recordsShown()`); caught up through none, a game further on has none
 - the standings: built from the weeks caught up through only; caught up
   through none, every figure is masked and divisions are listed
-  alphabetically, since order reveals results. ESPN's seeds and clinch codes
-  describe the present, so they show only once caught up through the regular
-  season
+  alphabetically, since order reveals results. The playoff
+  race stands at the same week: seeds from its games, and ESPN's clinches
+  and eliminations by the day they were earned
 - playoff matchups: see below
 - **emphasis**: `ScoreLine`'s `leading` prop must stay false while scores are
   hidden
@@ -745,7 +773,8 @@ later shows its score from the first snap. It is a preference, kept in
 `localStorage` (`spoilers-shown`, `setShowAll()` in `src/lib/spoilers.ts`)
 and not per season, and `useSpoilers` applies it: `isShown`, `isOpen`,
 `showsRecordsBefore` and `recordThrough` all answer "shown", and the home
-page reads `standingsThrough` and `marksShown` rather than the week.
+page reads `standingsThrough`, `raceShown` and `upToDate` rather than the
+week.
 
 It changes only what is drawn. The week caught up through and every game's
 place stay as they were (watching with everything shown moves no place),

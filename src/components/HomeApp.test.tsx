@@ -115,7 +115,7 @@ describe("HomeApp", () => {
     // Week 2, Bears over Vikings, is not counted yet.
     expect(vikings).toContain("1-0");
     expect(bears).toContain("0-1");
-    // Seeds describe the present, so wait for the whole regular season.
+    // The playoff race waits for Week 11.
     expect(within(north).queryByTitle(/Seed/)).not.toBeInTheDocument();
   });
 
@@ -185,19 +185,84 @@ describe("HomeApp", () => {
 
   it("opens on the league's week, everything shown, once Show all is on", async () => {
     setShowAll(true);
-    const { north, fetchMock } = await renderLeague();
+    const { north } = await renderLeague();
     expect(
       within(schedule()).getByRole("button", { name: "Week 4, this week" }),
     ).toHaveAttribute("aria-pressed", "true");
     const vikings = rows(north).find((row) => row.startsWith("Vikings"));
     expect(vikings).toContain("2-1");
-    expect(within(north).getAllByTitle("Seed 1").length).toBeGreaterThan(0);
+  });
+});
+
+describe("HomeApp's playoff race", () => {
+  const LATE: LeagueGame[] = [
+    ...GAMES.filter((game) => game.score),
+    {
+      id: "w11",
+      week: 11,
+      kickoff: "2026-11-22T18:00:00Z",
+      away: TEAMS.DET,
+      home: TEAMS.MIN,
+      score: [10, 20],
+    },
+    {
+      id: "w12",
+      week: 12,
+      kickoff: "2026-11-29T18:00:00Z",
+      away: TEAMS.CHI,
+      home: TEAMS.DET,
+      score: [30, 3],
+    },
+    {
+      id: "w13",
+      week: 13,
+      kickoff: "2026-12-06T18:00:00Z",
+      away: TEAMS.GB,
+      home: TEAMS.CHI,
+    },
+  ];
+  const MARKS = {
+    MIN: { clincher: "z", clinchDivisionDate: "2026-11-22" },
+    DET: { clincher: "e", eliminatedDate: "2026-11-29" },
+  };
+
+  async function renderLate() {
+    vi.setSystemTime(Date.parse("2026-12-01T12:00:00Z"));
+    const fetchMock = stubLeague(LATE, MARKS);
+    render(<HomeApp />, { wrapper: queryWrapper() });
+    const north = await screen.findByRole("table", { name: "NFC North" });
+    return { fetchMock, north };
+  }
+
+  it("stands where the viewer does, holding back what a later week decided", async () => {
+    catchUpThrough(2026, 11);
+    const { north, fetchMock } = await renderLate();
+    expect(
+      await within(north).findByText("Clinched the division"),
+    ).toBeInTheDocument();
+    expect(within(north).getByText("Seed 1")).toBeInTheDocument();
+    expect(within(north).queryByText("Eliminated")).not.toBeInTheDocument();
     // The registry's standings serve the marks too: asked for once.
     expect(
       fetchMock.mock.calls.filter(([url]) =>
         requestUrl(url).includes("/standings"),
       ),
     ).toHaveLength(1);
+  });
+
+  it("fades a team out by the week caught up through", async () => {
+    catchUpThrough(2026, 12);
+    const { north } = await renderLate();
+    const out = await within(north).findByText("Eliminated");
+    expect(out.closest("tr")).toHaveTextContent("Lions");
+  });
+
+  it("says nothing of it to a viewer further back", async () => {
+    catchUpThrough(2026, 3);
+    const { north } = await renderLate();
+    expect(
+      within(north).queryByText(/Seed|Clinched|Eliminated/),
+    ).not.toBeInTheDocument();
   });
 });
 

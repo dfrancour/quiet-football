@@ -31,6 +31,24 @@ export interface TeamRecord {
 
 export const NO_RECORD: TeamRecord = { wins: 0, losses: 0, ties: 0 };
 
+export function addRecords(a: TeamRecord, b: TeamRecord): TeamRecord {
+  return {
+    wins: a.wins + b.wins,
+    losses: a.losses + b.losses,
+    ties: a.ties + b.ties,
+  };
+}
+
+export function gamesPlayed(record: TeamRecord): number {
+  return record.wins + record.losses + record.ties;
+}
+
+/** Ties count as half a win, as the NFL computes it. */
+export function winPct(record: TeamRecord): number {
+  const games = gamesPlayed(record);
+  return games === 0 ? 0 : (record.wins + record.ties / 2) / games;
+}
+
 export function outcomeOf(own: number, other: number): GameOutcome {
   if (own > other) return "win";
   if (own < other) return "loss";

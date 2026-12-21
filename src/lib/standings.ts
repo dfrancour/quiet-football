@@ -1,11 +1,15 @@
 import {
   addOutcome,
+  addRecords,
+  gamesPlayed,
   isRegularSeason,
   NO_RECORD,
   outcomeOf,
+  winPct,
   type TeamRecord,
 } from "~/lib/season";
 import { CONFERENCE_ORDER } from "~/lib/teams";
+import { rankDivision, type Contender } from "~/lib/tiebreakers";
 import { type GameOutcome, type SeasonFile } from "~/lib/season.schema";
 import {
   type Conference,
@@ -14,16 +18,7 @@ import {
   type TeamRegistry,
 } from "~/lib/teams.schema";
 
-export interface StandingsRow {
-  team: Team;
-  record: TeamRecord;
-  /** Ties count as half a win, as the NFL computes it. */
-  pct: number;
-  divisionRecord: TeamRecord;
-  conferenceRecord: TeamRecord;
-  /** By opponent team id. */
-  headToHead: ReadonlyMap<string, TeamRecord>;
-}
+export type StandingsRow = Contender;
 
 export interface DivisionStandings {
   division: Division;
@@ -37,64 +32,9 @@ export interface ConferenceStandings {
 
 const DIVISION_ORDER: readonly Division[] = ["North", "East", "South", "West"];
 
-export function gamesPlayed(record: TeamRecord): number {
-  return record.wins + record.losses + record.ties;
-}
-
-export function winPct(record: TeamRecord): number {
-  const games = gamesPlayed(record);
-  return games === 0 ? 0 : (record.wins + record.ties / 2) / games;
-}
-
-/** Each team's record against the opponents both have played. */
-function commonGames(
-  a: StandingsRow,
-  b: StandingsRow,
-): [TeamRecord, TeamRecord] {
-  let own = NO_RECORD;
-  let other = NO_RECORD;
-  for (const [opponentId, record] of a.headToHead) {
-    if (opponentId === b.team.teamId) continue;
-    const theirs = b.headToHead.get(opponentId);
-    if (!theirs) continue;
-    own = combine(own, record);
-    other = combine(other, theirs);
-  }
-  return [own, other];
-}
-
-function combine(a: TeamRecord, b: TeamRecord): TeamRecord {
-  return {
-    wins: a.wins + b.wins,
-    losses: a.losses + b.losses,
-    ties: a.ties + b.ties,
-  };
-}
-
-/**
- * Win percentage, then the NFL's division tiebreakers: head-to-head, division
- * record, common games, conference record. It stops there and compares
- * pairwise, so a deep three-way tie can differ from the official table.
- */
-function compareRows(a: StandingsRow, b: StandingsRow): number {
-  const meetings = a.headToHead.get(b.team.teamId);
-  const headToHead =
-    meetings && gamesPlayed(meetings) > 0 ? 0.5 - winPct(meetings) : 0;
-  const [aCommon, bCommon] = commonGames(a, b);
-  return (
-    b.pct - a.pct ||
-    headToHead ||
-    winPct(b.divisionRecord) - winPct(a.divisionRecord) ||
-    winPct(bCommon) - winPct(aCommon) ||
-    winPct(b.conferenceRecord) - winPct(a.conferenceRecord) ||
-    b.record.wins - a.record.wins ||
-    a.team.displayName.localeCompare(b.team.displayName)
-  );
-}
-
 /**
  * Derived from the regular season's finals, so it cannot disagree with a team
- * page.
+ * page. Each division's rows are in standings order (`tiebreakers.ts`).
  */
 export function buildStandings(
   season: SeasonFile,
@@ -154,10 +94,26 @@ export function buildStandings(
     }
   }
 
-  const rowFor = (team: Team): StandingsRow => {
-    const played = outcomes.get(team.teamId) ?? [];
-    const record = played.reduce(addOutcome, NO_RECORD);
+  const records = new Map(
+    [...outcomes].map(([teamId, played]) => [
+      teamId,
+      played.reduce(addOutcome, NO_RECORD),
+    ]),
+  );
+  /** The combined record of a team's opponents, each once per game counted. */
+  const opponents = (teamId: string, counted: (met: TeamRecord) => number) => {
+    let combined = NO_RECORD;
+    for (const [opponentId, met] of headToHead.get(teamId) ?? []) {
+      const record = records.get(opponentId) ?? NO_RECORD;
+      for (let game = 0; game < counted(met); game += 1) {
+        combined = addRecords(combined, record);
+      }
+    }
+    return combined;
+  };
 
+  const rowFor = (team: Team): StandingsRow => {
+    const record = records.get(team.teamId) ?? NO_RECORD;
     return {
       team,
       record,
@@ -165,6 +121,8 @@ export function buildStandings(
       divisionRecord: divisionRecords.get(team.teamId) ?? NO_RECORD,
       conferenceRecord: conferenceRecords.get(team.teamId) ?? NO_RECORD,
       headToHead: headToHead.get(team.teamId) ?? new Map(),
+      strengthOfVictory: winPct(opponents(team.teamId, (met) => met.wins)),
+      strengthOfSchedule: winPct(opponents(team.teamId, gamesPlayed)),
     };
   };
 
@@ -172,13 +130,14 @@ export function buildStandings(
     conference,
     divisions: DIVISION_ORDER.map((division) => ({
       division,
-      rows: registry.teams
-        .filter(
-          (team) =>
-            team.conference === conference && team.division === division,
-        )
-        .map(rowFor)
-        .sort(compareRows),
+      rows: rankDivision(
+        registry.teams
+          .filter(
+            (team) =>
+              team.conference === conference && team.division === division,
+          )
+          .map(rowFor),
+      ),
     })),
   }));
 }

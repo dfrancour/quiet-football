@@ -74,6 +74,14 @@ export function formatDayRange(
     : `${first} – ${last}`;
 }
 
+/** The calendar day in that zone as "2026-10-11", which sorts as written. */
+export function isoDay(iso: string, timeZone: string): string | null {
+  const day = dayKey(iso, timeZone);
+  if (day === null) return null;
+  const [month, date, year] = day.split("/");
+  return `${year}-${month}-${date}`;
+}
+
 /** The calendar day in that zone, "10/11/2026", for grouping. */
 export function dayKey(iso: string, timeZone: string): string | null {
   return format(iso, timeZone, {

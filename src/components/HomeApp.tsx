@@ -6,10 +6,7 @@ import { SiteHeader } from "~/components/layout/SiteHeader";
 import { Bracket } from "~/components/playoffs/Bracket";
 import { RecapNotice } from "~/components/recap/RecapNotice";
 import { WeekSchedule } from "~/components/schedule/WeekSchedule";
-import {
-  StandingsTables,
-  type StandingsView,
-} from "~/components/standings/StandingsTables";
+import { StandingsTables } from "~/components/standings/StandingsTables";
 import { useFavoriteTeamIds } from "~/hooks/useFavorites";
 import { useInterestingGames } from "~/hooks/useInteresting";
 import {
@@ -22,9 +19,9 @@ import { useRecapNoticeGames } from "~/hooks/useRecapNotices";
 import { useRecaps } from "~/hooks/useRecaps";
 import { revealClass, useRevealed } from "~/hooks/useRevealed";
 import { useSeasonSpoilers } from "~/hooks/useSpoilers";
+import { standingsAsShown } from "~/lib/playoff-race";
 import { buildBracket } from "~/lib/playoffs";
 import { playoffRound, weekParam } from "~/lib/season-calendar";
-import { buildStandings } from "~/lib/standings";
 import { type TeamRegistry } from "~/lib/teams.schema";
 import { cn } from "~/lib/utils";
 import { buildLeagueGames, weekGameRecords, type WeekGame } from "~/lib/week";
@@ -102,8 +99,14 @@ function HomeView({ registry, data }: HomeViewProps) {
   const season = seasonFile.season;
   const totalWeeks = seasonFile.totalWeeks;
   const spoilers = useSeasonSpoilers(seasonFile);
-  const { through, showAll, standingsThrough, marksShown, currentWeek } =
-    spoilers;
+  const {
+    through,
+    showAll,
+    standingsThrough,
+    upToDate,
+    raceShown,
+    currentWeek,
+  } = spoilers;
 
   const favorites = useFavoriteTeamIds(registry);
 
@@ -114,32 +117,20 @@ function HomeView({ registry, data }: HomeViewProps) {
   );
   const isPlayoffWeek = playoffRound(totalWeeks, week) !== null;
 
-  // ESPN's seeds and clinch codes describe the present, so the standings
-  // wait for the whole regular season; the bracket is seeded by them. Until
-  // either can show them, they are not asked for.
-  const marks = usePlayoffMarks(season, marksShown || isPlayoffWeek);
+  // ESPN says who has clinched and who is out, and seeds the bracket. Until
+  // either can be shown, it is not asked.
+  const marks = usePlayoffMarks(season, raceShown || isPlayoffWeek);
 
   // The standings stand where the viewer is.
-  const standings: StandingsView[] = useMemo(() => {
-    const reached = {
-      ...seasonFile,
-      games: seasonFile.games.filter((game) => game.week <= standingsThrough),
-    };
-    const shownMarks = marksShown ? marks : null;
-    return buildStandings(reached, registry).map(
-      ({ conference, divisions }) => ({
-        conference,
-        divisions: divisions.map(({ division, rows }) => ({
-          division,
-          rows: rows.map(({ team, record }) => ({
-            team,
-            record,
-            mark: shownMarks?.teams[team.teamId] ?? null,
-          })),
-        })),
+  const standings = useMemo(
+    () =>
+      standingsAsShown(seasonFile, registry, marks, {
+        through: standingsThrough,
+        raceShown,
+        upToDate,
       }),
-    );
-  }, [seasonFile, registry, marks, standingsThrough, marksShown]);
+    [seasonFile, registry, marks, standingsThrough, raceShown, upToDate],
+  );
   const games = useMemo(
     () => buildLeagueGames(seasonFile, registry),
     [seasonFile, registry],

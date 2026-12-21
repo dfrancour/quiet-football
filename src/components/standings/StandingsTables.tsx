@@ -1,51 +1,37 @@
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { Redacted } from "~/components/common/Redacted";
 import { TeamLogo } from "~/components/team/TeamLogo";
-import { clincherName, PLAYOFF_SEEDS } from "~/lib/playoff-marks";
-import { type PlayoffMark } from "~/lib/playoff-marks.schema";
+import { type StandingsLine, type StandingsView } from "~/lib/playoff-race";
 import { teamPath, type WeekAt } from "~/lib/routes";
 import { formatRecord } from "~/lib/schedule";
-import { type StandingsRow } from "~/lib/standings";
 import { tintStyle } from "~/lib/team-tint";
 import { type Conference, type Division } from "~/lib/teams.schema";
 import { cn } from "~/lib/utils";
 
-/** What a table row shows: none of the tiebreak inputs behind its order. */
-export type StandingsLine = Pick<StandingsRow, "team" | "record"> & {
-  /** ESPN's seed and clinch code; null until fetched. */
-  mark: PlayoffMark | null;
-};
+/** The first seed that is a wild card's; the four before are the leaders'. */
+const FIRST_WILD_CARD = 5;
 
-/**
- * The race for the playoffs: the clinch code after the name, the seed (as
- * things stand) before the record. Both give results away.
- */
-function Clincher({ code }: { code: string }) {
-  const name = clincherName(code);
-  return (
-    <span
-      className="text-ink-faint shrink-0 font-mono text-xs"
-      title={name ?? undefined}
-    >
-      {name ? <span className="sr-only">{name}</span> : null}
-      <span aria-hidden={name !== null}>{code}</span>
-    </span>
-  );
-}
-
+/** The seed as things stand, before the team. */
 function SeedFigure({ seed }: { seed: number }) {
-  const label = `Seed ${seed}${seed > 4 ? ", wild card" : ""}`;
+  const label = `Seed ${seed}${seed >= FIRST_WILD_CARD ? ", wild card" : ""}`;
   return (
-    <span className="text-ink-faint" title={label}>
+    <span title={label}>
       <span className="sr-only">{label}</span>
       <span aria-hidden>{seed}</span>
     </span>
   );
 }
 
-export interface StandingsView {
-  conference: Conference;
-  divisions: { division: Division; rows: StandingsLine[] }[];
+/** After the name of a team that has won its division. */
+function DivisionCheck() {
+  const label = "Clinched the division";
+  return (
+    <span className="text-accent-strong shrink-0" title={label}>
+      <span className="sr-only">{label}</span>
+      <Check aria-hidden className="size-3.5" strokeWidth={3} />
+    </span>
+  );
 }
 
 interface StandingsTablesProps {
@@ -67,6 +53,7 @@ function DivisionTable({
   conference,
   division,
   rows,
+  seeded,
   showSpoilers,
   highlighted,
   favorites,
@@ -76,6 +63,8 @@ function DivisionTable({
   conference: Conference;
   division: Division;
   rows: StandingsLine[];
+  /** Whether seeds have a column; without one a row starts at its logo. */
+  seeded: boolean;
 } & Required<Omit<StandingsTablesProps, "standings" | "at">> &
   Pick<StandingsTablesProps, "at">) {
   // The order reveals results, so hidden divisions list alphabetically, by
@@ -90,8 +79,12 @@ function DivisionTable({
         <span className="sr-only">{conference}</span> {division}
       </caption>
       <tbody>
-        {ordered.map(({ team, record, mark }) => {
+        {ordered.map(({ team, record, seed, ...race }) => {
           const favorite = favorites.has(team.teamId);
+          const lit = highlighted.has(team.teamId);
+          const eliminated = showSpoilers && race.eliminated;
+          // Faint ink is too near a favorite's tint to read on it.
+          const faded = favorite && !lit ? "text-ink-muted" : "text-ink-faint";
           return (
             <tr
               key={team.teamId}
@@ -101,31 +94,42 @@ function DivisionTable({
               onBlur={() => onPoint([])}
               className={cn(
                 "border-edge relative border-t transition-colors",
-                highlighted.has(team.teamId)
-                  ? "bg-surface-raised"
-                  : favorite && "team-tint",
+                lit ? "bg-surface-raised" : favorite && "team-tint",
               )}
               style={favorite ? tintStyle(team) : undefined}
             >
-              <th scope="row" className="py-2 pr-2 pl-1 text-left font-normal">
+              {seeded && (
+                <td className="text-ink-muted w-3 min-w-3 py-2 text-center font-mono text-xs tabular-nums sm:w-4 sm:min-w-4 sm:pl-1">
+                  {seed !== null && <SeedFigure seed={seed} />}
+                </td>
+              )}
+              {/* No width of its own, so a long name gives way to the record. */}
+              <th
+                scope="row"
+                className="w-full max-w-0 px-0.5 py-2 text-left font-normal sm:pr-2 sm:pl-1"
+              >
                 {/* The overlay makes the whole row one target and ring. */}
                 <Link
                   href={teamPath(team.abbreviation, at)}
-                  className="text-ink focus-visible:after:outline-accent-strong flex items-center gap-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
-                >
-                  <TeamLogo team={team} />
-                  <span className="truncate">{team.nickname}</span>
-                  {showSpoilers && mark?.clincher && (
-                    <Clincher code={mark.clincher} />
+                  className={cn(
+                    "focus-visible:after:outline-accent-strong flex items-center gap-1.5 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 sm:gap-2",
+                    eliminated ? faded : "text-ink",
                   )}
+                >
+                  <span className={cn("shrink-0", eliminated && "opacity-35")}>
+                    <TeamLogo team={team} />
+                  </span>
+                  <span className="truncate">{team.nickname}</span>
+                  {showSpoilers && race.clinchedDivision && <DivisionCheck />}
+                  {eliminated && <span className="sr-only">Eliminated</span>}
                 </Link>
               </th>
-              <td className="w-4 py-2 text-right font-mono text-xs tabular-nums">
-                {showSpoilers &&
-                  mark?.seed != null &&
-                  mark.seed <= PLAYOFF_SEEDS && <SeedFigure seed={mark.seed} />}
-              </td>
-              <td className="text-ink-muted py-2 pr-1 text-right font-mono text-xs whitespace-nowrap tabular-nums">
+              <td
+                className={cn(
+                  "py-2 pr-0.5 text-right font-mono text-xs whitespace-nowrap tabular-nums sm:pr-1",
+                  eliminated ? faded : "text-ink-muted",
+                )}
+              >
                 <span className="sr-only">Record </span>
                 {showSpoilers ? formatRecord(record) : <Redacted chars={3} />}
               </td>
@@ -138,9 +142,10 @@ function DivisionTable({
 }
 
 /**
- * NFC and AFC side by side, divisions North to West, with each team's record,
- * seed and clinch code masked by the spoiler switch. Each row links to the
- * team.
+ * NFC and AFC side by side, divisions North to West, with each team's record
+ * and, late in the season, the race for the playoffs: the seven seeds as
+ * things stand, a check for a division won, and the eliminated faded. All of
+ * it is masked by the spoiler switch. Each row links to the team.
  */
 export function StandingsTables({
   standings,
@@ -150,8 +155,13 @@ export function StandingsTables({
   onPoint = () => undefined,
   at,
 }: StandingsTablesProps) {
+  const seeded =
+    showSpoilers &&
+    standings.some(({ divisions }) =>
+      divisions.some(({ rows }) => rows.some(({ seed }) => seed !== null)),
+    );
   return (
-    <div className="grid grid-cols-2 gap-x-6">
+    <div className="grid grid-cols-2 gap-x-3.5 sm:gap-x-6">
       {standings.map(({ conference, divisions }) => (
         <div key={conference} className="flex min-w-0 flex-col gap-4">
           <h3 className="text-ink-muted tracking-eyebrow text-xs font-semibold">
@@ -163,6 +173,7 @@ export function StandingsTables({
               conference={conference}
               division={division}
               rows={rows}
+              seeded={seeded}
               showSpoilers={showSpoilers}
               highlighted={highlighted}
               favorites={favorites}

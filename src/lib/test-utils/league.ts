@@ -30,6 +30,9 @@ export interface LeagueGame {
 
 const SEASON = 2026;
 
+/** ESPN's stats for a team in the race, by name: `clincher`, `eliminatedDate`. */
+export type LeagueMarks = Record<string, Record<string, string>>;
+
 function event(game: LeagueGame) {
   const final = game.score !== undefined;
   const competitor = (team: Team, homeAway: string, score?: number) => ({
@@ -68,10 +71,10 @@ function espnWeek(week: number): number {
 }
 
 /**
- * ESPN's standings: each conference's teams with their seeds (every one
- * seeded first, which is all a page test needs), and its divisions.
+ * ESPN's standings: each conference's divisions, which alone list the teams,
+ * every one seeded first, which is all a page test needs.
  */
-function standings() {
+function standings(marks: LeagueMarks) {
   const teams = Object.values(TEAMS);
   const entry = (team: Team) => ({
     team: {
@@ -80,16 +83,16 @@ function standings() {
       displayName: team.displayName,
       name: team.nickname,
     },
-    stats: [{ name: "playoffSeed", value: 1 }],
+    stats: [
+      { name: "playoffSeed", value: 1 },
+      ...Object.entries(marks[team.abbreviation] ?? {}).map(
+        ([name, displayValue]) => ({ name, displayValue }),
+      ),
+    ],
   });
   return {
     children: (["AFC", "NFC"] as const).map((conference) => ({
       abbreviation: conference,
-      standings: {
-        entries: teams
-          .filter((team) => team.conference === conference)
-          .map(entry),
-      },
       children: (["East", "North", "South", "West"] as const).map(
         (division) => ({
           name: `${conference} ${division}`,
@@ -146,15 +149,17 @@ function recapDataset(games: LeagueGame[]) {
 
 /**
  * Answers every request the pages make from `games`, the recap dataset
- * included; anything else is a 404. Returns the fetch mock.
+ * included; anything else is a 404. `marks` gives ESPN's clinches and
+ * eliminations by team abbreviation. Returns the fetch mock.
  */
 export function stubLeague(
   games: LeagueGame[],
+  marks: LeagueMarks = {},
 ): ReturnType<typeof vi.fn<typeof fetch>> {
   const regular = regularSeasonWeeks(SEASON);
   return stubFetch((url) => {
     const query = new URL(url).searchParams;
-    if (url.includes("/standings")) return standings();
+    if (url.includes("/standings")) return standings(marks);
     if (url.includes("quiet-football-recap-data")) {
       return url.endsWith(`/${SEASON}.json`)
         ? recapDataset(games)
