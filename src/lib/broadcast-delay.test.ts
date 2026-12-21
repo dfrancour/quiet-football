@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  adoptBroadcastDelay,
   broadcastPhase,
-  cycleBroadcastDelay,
+  formatDelay,
   getBroadcastDelays,
-  nextBroadcastDelay,
+  setBroadcastDelay,
 } from "~/lib/broadcast-delay";
 
 const clock = (completed: boolean) => ({
@@ -14,18 +15,29 @@ const clock = (completed: boolean) => ({
 });
 
 describe("broadcast delay", () => {
-  it("steps through the delays and back to none", () => {
-    expect(nextBroadcastDelay(0)).toBe(10);
-    expect(nextBroadcastDelay(60)).toBe(0);
+  it("is kept per game", () => {
+    setBroadcastDelay("a", 95);
+    setBroadcastDelay("b", 0);
+    expect(getBroadcastDelays().games).toEqual({ a: 95, b: 0 });
   });
 
-  it("is kept per game, and none is not kept at all", () => {
-    cycleBroadcastDelay("a");
-    cycleBroadcastDelay("a");
-    cycleBroadcastDelay("b");
-    expect(getBroadcastDelays()).toEqual({ a: 20, b: 10 });
-    for (let step = 0; step < 5; step += 1) cycleBroadcastDelay("b");
-    expect(getBroadcastDelays()).toEqual({ a: 20 });
+  it("starts the next game at the last one chosen, but no game twice", () => {
+    adoptBroadcastDelay("a");
+    expect(getBroadcastDelays().games).toEqual({});
+    setBroadcastDelay("a", 95);
+    adoptBroadcastDelay("b");
+    expect(getBroadcastDelays().games).toEqual({ a: 95, b: 95 });
+    // Live by choice stays live, and is what the next one starts at.
+    setBroadcastDelay("b", 0);
+    adoptBroadcastDelay("b");
+    adoptBroadcastDelay("c");
+    expect(getBroadcastDelays().games).toEqual({ a: 95, b: 0 });
+  });
+
+  it("reads as minutes and seconds", () => {
+    expect(formatDelay(5)).toBe("0:05");
+    expect(formatDelay(95)).toBe("1:35");
+    expect(formatDelay(725)).toBe("12:05");
   });
 
   it("keeps a game live until the delayed broadcast reaches its end", () => {

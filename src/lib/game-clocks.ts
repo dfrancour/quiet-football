@@ -1,3 +1,4 @@
+import { scoreConfig } from "~/lib/config";
 import { type LiveScore } from "~/lib/score.schema";
 
 /** A live game's own clock, as a scoreboard poll gave it. */
@@ -7,11 +8,11 @@ export type GameClock = Pick<
 >;
 
 /** Longer than the longest broadcast delay, so its moment is always held. */
-const KEEP_MS = 2 * 60 * 1000;
+const KEEP_MS = (scoreConfig.maxDelayS + 60) * 1000;
 
 /**
- * Each game's clock as the scoreboard polls gave it, kept a couple of
- * minutes, so a viewer's delayed broadcast can be shown its own moment.
+ * Each game's clock as the scoreboard polls gave it, kept as long as a
+ * broadcast can be behind, so a delayed viewer can be shown their moment.
  */
 const history = new Map<string, { at: number; clock: GameClock }[]>();
 
@@ -47,13 +48,13 @@ export function noteGameClock(
 }
 
 /**
- * The clock as it stood at `at`: the latest noted by then, or the earliest
- * there is if the page has not been open that long. Null if none was noted.
+ * The clock as it stood at `at`: the latest noted by then. Null if none was,
+ * as when the page has not been open that long: a later one would say what
+ * the broadcast has yet to.
  */
 export function gameClockAsOf(gameId: string, at: number): GameClock | null {
   const entries = history.get(gameId) ?? [];
-  const asOf = entries.filter((entry) => entry.at <= at).at(-1);
-  return asOf?.clock ?? entries[0]?.clock ?? null;
+  return entries.findLast((entry) => entry.at <= at)?.clock ?? null;
 }
 
 /**

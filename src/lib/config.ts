@@ -54,4 +54,9 @@ export const scoreConfig = {
    * is up: long enough for a viewer who visits a few days later.
    */
   recapNoticeMs: 4 * 24 * 60 * 60_000,
+  /**
+   * The furthest behind a broadcast can be matched, in seconds: a recording
+   * started late, more than any radio stream.
+   */
+  maxDelayS: 60 * 60,
 } as const;

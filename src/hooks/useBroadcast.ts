@@ -13,19 +13,27 @@ import { lastAvailableBy } from "~/lib/play-arrivals";
 import { drivesThrough, playsInOrder } from "~/lib/plays";
 import { type Drive } from "~/lib/plays.schema";
 
-/** How far, in milliseconds, the viewer holds this game back. */
-export function useBroadcastDelay(gameId: string | null): number {
-  const delays = useSyncExternalStore(
+/**
+ * How far, in milliseconds, the viewer holds this game back. `opened`, a
+ * game with no delay of its own is held at the last one chosen, which is
+ * where it is about to start (`adoptBroadcastDelay`).
+ */
+export function useBroadcastDelay(
+  gameId: string | null,
+  opened = false,
+): number {
+  const { games, last } = useSyncExternalStore(
     subscribeToBroadcastDelays,
     getBroadcastDelays,
     getServerBroadcastDelays,
   );
-  return (delays[gameId ?? ""] ?? 0) * 1000;
+  return (games[gameId ?? ""] ?? (opened ? last : 0)) * 1000;
 }
 
 /**
  * The game's own clock as the viewer's delayed broadcast has it. Undefined
- * without a delay, for the caller to use the live one.
+ * without a delay, for the caller to use the live one; null when the page
+ * has not been open long enough to know.
  */
 export function useBroadcastClock(
   gameId: string | null,
@@ -44,19 +52,18 @@ export function useBroadcastClock(
 }
 
 /**
- * A live game's drives as the viewer's delayed broadcast has them: each play
- * once its delay is up (`playAvailableAt`). Nothing already seen (`seenId`) is held
- * back again, so lengthening the delay mid-game only waits.
+ * A live game's drives as far as the viewer's delayed broadcast has reached
+ * (`playAvailableAt`), whatever they have already seen: matched further
+ * back, the game goes back with it.
  */
 export function useBroadcastDrives(
   drives: Drive[] | null,
   delayMs: number,
   ongoing: boolean,
-  seenId: string | null,
 ): Drive[] | null {
   const plays = useMemo(() => playsInOrder(drives ?? []), [drives]);
   const delayed = drives !== null && ongoing && delayMs > 0;
-  const arrivedId = useSyncExternalStore(
+  const lastId = useSyncExternalStore(
     delayed ? subscribeToClock : subscribeToNothing,
     () => {
       const now = getClockSnapshot();
@@ -68,13 +75,6 @@ export function useBroadcastDrives(
   );
   return useMemo(() => {
     if (!delayed) return drives;
-    const cut =
-      plays[
-        Math.max(
-          plays.findIndex((play) => play.id === arrivedId),
-          plays.findIndex((play) => play.id === seenId),
-        )
-      ];
-    return cut ? drivesThrough(drives, cut.id) : [];
-  }, [delayed, drives, plays, arrivedId, seenId]);
+    return lastId === null ? [] : drivesThrough(drives, lastId);
+  }, [delayed, drives, lastId]);
 }

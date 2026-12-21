@@ -126,7 +126,8 @@ function Status({
     useBroadcastDelay(game.gameId),
   );
   const phase = storedPhase && broadcastPhase(storedPhase, broadcastClock);
-  const clock = broadcastClock ?? board;
+  // Held back and not yet known, it says only that the game is on.
+  const clock = broadcastClock === undefined ? board : broadcastClock;
   if (phase === "live") {
     return (
       <span className="text-live flex items-center gap-1.5 font-semibold whitespace-nowrap">

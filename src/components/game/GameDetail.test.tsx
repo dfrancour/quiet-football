@@ -13,7 +13,8 @@ import { type LiveScore } from "~/lib/score.schema";
 import { PREGAME_WINDOW_MS } from "~/lib/schedule";
 import { FULL_GAME, SHORT_GAME } from "~/lib/test-utils/espn-summaries";
 import { TEAMS, makeRecaps, makeTeamGame } from "~/lib/test-utils/fixtures";
-import { cycleBroadcastDelay } from "~/lib/broadcast-delay";
+import { getBroadcastDelays, setBroadcastDelay } from "~/lib/broadcast-delay";
+import { useNow } from "~/hooks/useNow";
 import { noteGameClock } from "~/lib/game-clocks";
 import { setPageVisible } from "~/lib/test-utils/page";
 import { notePlayArrivals } from "~/lib/play-arrivals";
@@ -1539,52 +1540,273 @@ describe("GameDetail following a live game with spoilers hidden", () => {
 });
 
 describe("GameDetail held back to match a broadcast", () => {
-  const drives = extractPlayByPlay(SHORT_GAME);
+  const NOW = KICKOFF_MS + 90 * 60_000;
+  const { gameId } = liveGame;
+  // A play every 40 seconds, the newest 40 seconds ago.
+  const untimed = extractPlayByPlay(SHORT_GAME);
+  const count = playsInOrder(untimed).length;
+  let nth = 0;
+  const drives = untimed.map((drive) => ({
+    ...drive,
+    plays: drive.plays.map((play) => {
+      nth += 1;
+      return { ...play, playedAt: NOW - (count - nth + 1) * 40_000 };
+    }),
+  }));
   const plays = playsInOrder(drives);
-  const live = {
-    game: liveGame,
-    now: KICKOFF_MS + 60_000,
-    score: liveScoreWithSituation,
-    playByPlay: { gameId: liveGame.gameId, drives, final: false },
-    showSpoilers: false,
-  };
-  const delayBy = (seconds: number) => {
-    for (let step = 0; step < seconds / 10; step += 1) {
-      cycleBroadcastDelay(liveGame.gameId);
-    }
-  };
+  const back = (from: number) => plays.at(-1 - from)!;
 
-  it("offers a delay in place of speed once caught up", () => {
-    renderDetail(live);
-    fireEvent.click(screen.getByRole("button", { name: "Reveal score, MIN" }));
-    const delay = screen.getByRole("button", { name: "Delay 0s" });
-    expect(delay).toHaveTextContent("+0s");
-    expect(delay).toHaveAttribute("title", "Add 10s delay");
-    fireEvent.click(delay);
-    expect(screen.getByRole("button", { name: "Delay 10s" })).toHaveTextContent(
-      "+10s",
-    );
+  // The page's clock runs, as it does under `useNow`.
+  const Panel = ({ shown }: { shown: boolean }) => (
+    <GameDetail
+      game={liveGame}
+      now={useNow()}
+      team={TEAMS.MIN}
+      score={liveScoreWithSituation}
+      scoreError={null}
+      showSpoilers={shown}
+      recaps={makeRecaps()}
+      playByPlay={{ gameId, drives, final: false }}
+    />
+  );
+  const panel = (shown = false) => <Panel shown={shown} />;
+  const button = (name: string | RegExp) =>
+    screen.getByRole("button", { name });
+  const offered = (name: string | RegExp) =>
+    screen.queryByRole("button", { name }) !== null;
+  const announced = () => document.querySelector("p[aria-live]")?.textContent;
+  const delay = () => getBroadcastDelays().games[gameId];
+  const wait = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+  const strip = () =>
+    screen.queryByRole("group", { name: "The play your broadcast is calling" });
+  const cell = (playId: string) =>
+    strip()!.querySelector<HTMLElement>(`[data-cell="${playId}"]`)!;
+  const open = () => fireEvent.click(button(/^Match your broadcast/));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    notePlayArrivals(gameId, drives, NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("holds a play back until the delay has passed since it arrived", () => {
-    // The last drive arrives now; the rest were there from the first load.
-    const last = drives.find((drive) =>
-      drive.plays.some((play) => play.id === plays.at(-1)!.id),
+  it("shows the strip only while it is being set, in the controls' place", () => {
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    expect(strip()).toBeNull();
+    open();
+    expect(strip()).not.toBeNull();
+    expect(offered("Pause")).toBe(false);
+    fireEvent.click(cell(back(2).id));
+    fireEvent.click(button(/^Done/));
+    expect(strip()).toBeNull();
+    expect(offered("Pause")).toBe(true);
+    expect(button("Match your broadcast, 2:00 behind")).toHaveTextContent(
+      "−2:00",
     );
-    notePlayArrivals(
-      liveGame.gameId,
-      drives.filter((drive) => drive !== last),
-      0,
-    );
-    notePlayArrivals(liveGame.gameId, drives, Date.now());
-    delayBy(30);
+    expect(button(/^Match your broadcast/)).toHaveFocus();
 
-    renderDetail(live);
-    fireEvent.click(screen.getByRole("button", { name: "Reveal score, MIN" }));
-    const lastHeard = plays
-      .filter((play) => !last!.plays.includes(play))
-      .at(-1);
-    expect(getWatchProgress()[liveGame.gameId]?.playId).toBe(lastHeard!.id);
+    open();
+    fireEvent.pointerDown(document.body);
+    expect(strip()).toBeNull();
+    open();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(strip()).toBeNull();
+  });
+
+  it("matches the play being called, and gives out the rest as it is reached", () => {
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    fireEvent.click(cell(back(2).id));
+    expect(delay()).toBe(120);
+    fireEvent.click(button(/^Done/));
+    expect(announced()).toBe(back(2).text);
+    wait(35_000);
+    expect(announced()).not.toBe(back(1).text);
+    wait(6_000);
+    expect(announced()).toBe(back(1).text);
+    // Seen once is seen: going back with the broadcast unsees nothing.
+    expect(getWatchProgress()[gameId]?.playId).toBe(back(0).id);
+  });
+
+  it.each(["shown", "hidden"])(
+    "keeps the match while looking back and pausing, result %s",
+    (how) => {
+      setBroadcastDelay(gameId, 120);
+      render(panel(how === "shown"));
+      if (how === "hidden") fireEvent.click(button("Watch live"));
+      wait(1_000);
+      const rejoined = () => offered("Match your broadcast, 2:00 behind");
+      expect(rejoined()).toBe(true);
+      fireEvent.click(button("Back a drive"));
+      fireEvent.click(button("On a drive"));
+      fireEvent.click(button("Step back"));
+      fireEvent.click(button("Pause"));
+      wait(10_000);
+      expect(delay()).toBe(120);
+      fireEvent.click(button("Back to your broadcast"));
+      wait(2_000);
+      expect(rejoined()).toBe(true);
+      const feed = screen.getByRole("region", { name: "Play-by-play" });
+      expect(feed).toHaveTextContent(back(2).text);
+      expect(feed).not.toHaveTextContent(back(1).text);
+      // The way on ends where the broadcast has got to.
+      expect(button("On a drive")).toBeDisabled();
+      expect(button("Step forward")).toBeDisabled();
+    },
+  );
+
+  it("takes one play at a time for a broadcast that has got ahead", () => {
+    setBroadcastDelay(gameId, 120);
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    fireEvent.click(button("Next play"));
+    expect(delay()).toBe(80);
+    expect(announced()).toBe(back(1).text);
+    fireEvent.click(button("Next play"));
+    expect(delay()).toBe(40);
+    expect(announced()).toBe(back(0).text);
+    // None is held, and it does not say so.
+    fireEvent.click(button("Next play"));
+    expect(delay()).toBe(40);
+    expect(button("Next play")).toBeEnabled();
+  });
+
+  it("draws no play not yet seen, nor how many are held", () => {
+    setBroadcastDelay(gameId, 120);
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    expect(cell(back(2).id)).toHaveAttribute("aria-pressed", "true");
+    expect(cell(back(1).id)).toBeNull();
+    // Matched further back, those seen stay to go forward to.
+    fireEvent.click(cell(back(3).id));
+    expect(cell(back(2).id)).not.toBeNull();
+    fireEvent.click(cell(back(2).id));
+    expect(delay()).toBe(120);
+  });
+
+  it("keeps the matched play on the strip, however far back", () => {
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    const cells = () => [
+      ...strip()!.querySelectorAll<HTMLElement>("[data-cell]"),
+    ];
+    const snaps = plays.filter((play) => play.kind !== "stoppage");
+    expect(snaps.length).toBeGreaterThan(cells().length);
+    fireEvent.click(cells()[0]!);
+    const pressed = cells().filter(
+      (each) => each.getAttribute("aria-pressed") === "true",
+    );
+    expect(pressed).toHaveLength(1);
+    // With the one before it, to go further back to.
+    expect(cells().indexOf(pressed[0]!)).toBe(1);
+  });
+
+  it("has every control in place before a play is matched", () => {
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    expect(button("Live, with no delay")).toBeDisabled();
+    expect(button("Next play")).toBeDisabled();
+    fireEvent.click(cell(back(2).id));
+    expect(button("Live, with no delay")).toBeEnabled();
+    expect(button("Next play")).toBeEnabled();
+  });
+
+  it("goes live by its own button, and closes", () => {
+    setBroadcastDelay(gameId, 120);
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    fireEvent.click(button("Live, with no delay"));
+    expect(delay()).toBe(0);
+    expect(strip()).toBeNull();
+    expect(announced()).toBe(back(0).text);
+    expect(button("Match your broadcast")).toHaveTextContent("Live");
+  });
+
+  it("holds a play until it is let go, and matches that moment", () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    const { id, text } = back(2);
+    vi.spyOn(cell(id), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(100, 0, 40, 36),
+    );
+    fireEvent.pointerDown(cell(id), { clientX: 110, button: 0 });
+    expect(announced()).toBe(text);
+    expect(delay()).toBeUndefined();
+    wait(15_000);
+    fireEvent.pointerUp(cell(id));
+    expect(delay()).toBe(135);
+
+    // A scroll that began there chose nothing.
+    vi.spyOn(cell(back(3).id), "getBoundingClientRect").mockReturnValue(
+      new DOMRect(60, 0, 40, 36),
+    );
+    fireEvent.pointerDown(cell(back(3).id), { clientX: 70, button: 0 });
+    fireEvent.pointerCancel(cell(back(3).id));
+    expect(delay()).toBe(135);
+  });
+
+  it("walks the plays with the arrow keys, matching none until asked", () => {
+    render(panel());
+    fireEvent.click(button("Watch live"));
+    open();
+    expect(cell(back(0).id)).toHaveFocus();
+    fireEvent.keyDown(cell(back(0).id), { key: "ArrowLeft" });
+    expect(cell(back(1).id)).toHaveFocus();
+    expect(delay()).toBeUndefined();
+    expect(announced()).not.toBe(back(1).text);
+  });
+
+  it("joins a new game where the last was left, not at its newest play", () => {
+    setBroadcastDelay("another", 120);
+    render(panel());
+    expect(delay()).toBe(120);
+    fireEvent.click(button("Watch live"));
+    expect(announced()).toBe(back(2).text);
+    expect(getWatchProgress()[gameId]?.playId).toBe(back(2).id);
+  });
+
+  it("takes nothing from a scoreboard ahead of the broadcast", () => {
+    setBroadcastDelay(gameId, 120);
+    render(panel(true));
+    wait(1_000);
+    expect(document.body).not.toHaveTextContent("8:21");
+    expect(document.body).not.toHaveTextContent("3rd & 4 at NO 18");
+  });
+
+  it("is over once the broadcast reaches the last play", () => {
+    setBroadcastDelay(gameId, 120);
+    const over = () => (
+      <GameDetail
+        game={finalGame}
+        now={Date.now()}
+        team={TEAMS.MIN}
+        score={null}
+        scoreError={null}
+        showSpoilers={false}
+        recaps={makeRecaps()}
+        playByPlay={{ gameId, drives, final: true }}
+      />
+    );
+    const { rerender } = render(over());
+    expect(screen.getByText(/· Live/)).toBeInTheDocument();
+    wait(81_000);
+    rerender(over());
+    expect(screen.getByText(/· Final/)).toBeInTheDocument();
   });
 
   it("keeps a game live until the delayed broadcast reaches its end", () => {
@@ -1600,9 +1822,7 @@ describe("GameDetail held back to match a broadcast", () => {
       { ...clock, detail: "Final", clock: "0:00", completed: true },
       Date.now(),
     );
-    for (let step = 0; step < 3; step += 1) {
-      cycleBroadcastDelay(finalGame.gameId);
-    }
+    setBroadcastDelay(finalGame.gameId, 30);
 
     renderDetail({ now: Date.now() });
     expect(screen.getByText(/· Live/)).toBeInTheDocument();

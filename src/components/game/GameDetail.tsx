@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useMemo, type ComponentProps, type ReactNode } from "react";
+import { type BroadcastDelay } from "~/components/game/BroadcastStrip";
 import { FieldView } from "~/components/game/FieldView";
 import {
   ScoreRow,
@@ -45,7 +46,17 @@ import {
   weekLabel,
   type TeamRecord,
 } from "~/lib/schedule";
-import { broadcastPhase, cycleBroadcastDelay } from "~/lib/broadcast-delay";
+import {
+  adoptBroadcastDelay,
+  broadcastPhase,
+  setBroadcastDelay,
+} from "~/lib/broadcast-delay";
+import { getClockSnapshot } from "~/lib/clock";
+import {
+  delayMatching,
+  drivesAvailableBy,
+  playAvailableAt,
+} from "~/lib/play-arrivals";
 import { maskedScore, spoilerSafeClock } from "~/lib/spoilers";
 import { type TeamGame } from "~/lib/team-view";
 import { type Team } from "~/lib/teams.schema";
@@ -348,23 +359,38 @@ export function GameDetail({
 
   // A viewer matching a broadcast holds the game back: its plays, its clock,
   // and its end.
-  const delayMs = useBroadcastDelay(gameId);
+  const delayMs = useBroadcastDelay(gameId, true);
   const broadcastClock = useBroadcastClock(gameId, delayMs);
-  const ongoing =
-    game !== null &&
+  const storedPhase = game && now !== null ? gamePhase(game, now) : null;
+  const last = allPlays.at(-1);
+  // Over by the broadcast once it reaches the last play, or failing that, as
+  // its clock has it.
+  const phase =
+    storedPhase === "final" &&
+    delayMs > 0 &&
     now !== null &&
-    broadcastPhase(gamePhase(game, now), broadcastClock) === "live";
+    last?.playedAt != null &&
+    summary?.final
+      ? playAvailableAt(last.id, delayMs) > now
+        ? "live"
+        : "final"
+      : storedPhase && broadcastPhase(storedPhase, broadcastClock);
+  const ongoing = phase === "live";
+  useEffect(() => {
+    if (gameId !== null && ongoing) adoptBroadcastDelay(gameId);
+  }, [gameId, ongoing]);
 
   // With spoilers hidden, a game is open only as far as it has been watched.
   const stored = useWatchProgress(gameId, allPlays);
   const showSpoilers = caughtUp || stored?.finished === true;
-  const drives = useBroadcastDrives(
-    allDrives,
-    delayMs,
-    ongoing,
-    stored?.playId ?? null,
-  );
+  const drives = useBroadcastDrives(allDrives, delayMs, ongoing);
   const plays = useMemo(() => playsInOrder(drives ?? []), [drives]);
+  const newest = plays.at(-1) ?? null;
+  // The viewer's place, or where the broadcast is if they have been further.
+  const reached = (placeId: string | null) =>
+    placeId === null || plays.some((play) => play.id === placeId)
+      ? placeId
+      : (newest?.id ?? null);
   // The scoreboard can call a game before the summary has its last plays.
   const unfinished = ongoing || summary?.final === false;
   // With the result shown, a game under way is followed from the start: the
@@ -375,19 +401,19 @@ export function GameDetail({
     ongoing: unfinished,
     shown: showSpoilers,
     follows: showSpoilers && (unfinished || sawEnd),
-    placeId: showSpoilers ? null : (stored?.playId ?? null),
+    placeId: showSpoilers ? null : reached(stored?.playId ?? null),
     delayMs,
   });
   // Watching is keeping the screen on, until it pauses or ends.
   useWakeLock(replay.running);
-  const seenThrough = useKeepWatchProgress(
+  const placeId = useKeepWatchProgress(
     gameId,
-    plays,
+    allPlays,
     stored,
     showSpoilers ? null : replay.revealedId,
     !unfinished && summary !== null,
   );
-  const limit = showSpoilers ? undefined : seenThrough;
+  const limit = showSpoilers ? undefined : reached(placeId);
 
   // The row stands at the play on the field, or with spoilers hidden, where
   // the viewer left off.
@@ -408,8 +434,9 @@ export function GameDetail({
   // Past the newest play, the game as it now stands: as the scoreboard left
   // it after that play, or the play's own word on where the ball is. Before
   // the first play, the scoreboard's, once the result may be shown.
-  const activeScore = score?.gameId === gameId ? score : null;
-  const newest = plays.at(-1) ?? null;
+  // Held back, nothing is taken from a scoreboard ahead of the broadcast.
+  const latestScore = score?.gameId === gameId ? score : null;
+  const activeScore = ongoing && delayMs > 0 ? null : latestScore;
   const edge =
     !game || !ongoing
       ? null
@@ -434,7 +461,6 @@ export function GameDetail({
   // Before the clock's first tick: the panel's room, and nothing in it yet.
   if (now === null) return <section aria-busy className="min-h-32" />;
 
-  const phase = broadcastPhase(gamePhase(game, now), broadcastClock);
   const { gameId: selectedId } = game;
   // Plays not yet asked for: the first move to watch asks, then starts.
   const loadThen = (atEnd: boolean) =>
@@ -442,7 +468,10 @@ export function GameDetail({
       ? () =>
           void onLoadPlays().then((loaded) => {
             if (loaded?.gameId === selectedId) {
-              replay.start(loaded.drives, atEnd);
+              replay.start(
+                drivesAvailableBy(loaded.drives, Date.now(), delayMs),
+                atEnd,
+              );
             }
           })
       : undefined;
@@ -461,6 +490,43 @@ export function GameDetail({
         : phase === "live" && drives === null
           ? loadThen(true)
           : undefined;
+
+  // The one place the delay is set. Looking back, stepping and pausing move
+  // what is on the field and leave it be.
+  const broadcastDelay = (id: string): BroadcastDelay => {
+    const hold = (seconds: number, playId: string) => {
+      setBroadcastDelay(id, seconds);
+      replay.join(playId);
+    };
+    const match = (playId: string) => {
+      // The drives are cut by the shared clock, so it is measured by it too.
+      const at = getClockSnapshot() ?? Date.now();
+      const seconds = delayMatching(playId, at);
+      if (seconds !== null) hold(seconds, playId);
+    };
+    const edge = allPlays.findIndex((play) => play.id === newest?.id);
+    const place = allPlays.findIndex((play) => play.id === placeId);
+    return {
+      gameId: id,
+      seconds: delayMs / 1000,
+      plays: allPlays,
+      seen: Math.max(edge, place) + 1,
+      edgeId: newest?.id ?? null,
+      onMatch: match,
+      onNext: () => {
+        const next = allPlays
+          .slice(edge + 1)
+          .find((play) => play.kind !== "stoppage");
+        if (next) match(next.id);
+      },
+      onLive: () => last && hold(0, last.id),
+      // Past the edge there is nothing to put on the field.
+      onPreview: (playId) => {
+        if (plays.some((play) => play.id === playId)) replay.select(playId);
+      },
+      onRejoin: showSpoilers ? replay.clear : replay.follow,
+    };
+  };
 
   if (phase === "postponed" || phase === "canceled") {
     return (
@@ -542,8 +608,9 @@ export function GameDetail({
     // so it is theirs: as the scoreboard had it after the newest, never
     // the scoreboard's now, which may be a play ahead of the feed; or
     // failing that, that play's own time.
-    const noted = !showSpoilers && newest ? clockAfter?.(newest.id) : null;
-    const clockAtEdge = showSpoilers
+    const followsPlays = !showSpoilers || delayMs > 0;
+    const noted = followsPlays && newest ? clockAfter?.(newest.id) : null;
+    const clockAtEdge = !followsPlays
       ? clockNow
       : noted && !noted.completed
         ? formatGameClock(noted)
@@ -554,7 +621,8 @@ export function GameDetail({
         ? replay.clear
         : undefined
       : onReveal;
-    const updatedAt = activeScore ? scoreUpdatedAt : null;
+    const updatedAt = latestScore ? scoreUpdatedAt : null;
+    const broadcast = broadcastDelay(selectedId);
 
     return (
       <PlayedGame
@@ -604,10 +672,7 @@ export function GameDetail({
           replay,
           ongoing: true,
           edge,
-          delay: {
-            seconds: delayMs / 1000,
-            onCycle: () => cycleBroadcastDelay(selectedId),
-          },
+          delay: broadcast,
           seenThrough: limit,
           onLoadPlays: loadPlays,
           onWatchLive: onFollow,

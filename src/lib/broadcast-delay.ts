@@ -1,24 +1,27 @@
 import { z } from "zod";
+import { scoreConfig } from "~/lib/config";
 import { type GameClock } from "~/lib/game-clocks";
 import { createLocalStore } from "~/lib/local-store";
 import { type GamePhase } from "~/lib/schedule";
 
 /**
- * Seconds a viewer can hold a live game back, to match a radio or TV
- * broadcast that runs behind the data.
+ * How many seconds after a play it is shown, to match a radio or TV
+ * broadcast that runs behind the data; 0 is as it comes. It says nothing
+ * about any result, so it does not expire.
  */
-export const BROADCAST_DELAYS = [0, 10, 20, 30, 45, 60] as const;
+export interface BroadcastDelays {
+  /** The last one chosen, which the next game watched starts at. */
+  last: number;
+  /** By game, for those watched. */
+  games: Readonly<Record<string, number>>;
+}
 
-/**
- * By game, seconds its live plays and clock are held back. A game it does
- * not name has none. It says nothing about any result, so it does not expire.
- */
-export type BroadcastDelays = Readonly<Record<string, number>>;
+const secondsSchema = z.number().int().min(0).max(scoreConfig.maxDelayS);
 
 const store = createLocalStore<BroadcastDelays>(
-  "broadcast-delay",
-  z.record(z.string(), z.number().int().nonnegative()),
-  {},
+  "broadcast-match",
+  z.object({ last: secondsSchema, games: z.record(z.string(), secondsSchema) }),
+  { last: 0, games: {} },
 );
 
 export const subscribeToBroadcastDelays = store.subscribe;
@@ -26,21 +29,27 @@ export const getBroadcastDelays = store.get;
 export const getServerBroadcastDelays = store.getServer;
 export const resetBroadcastDelaysCache = store.resetCache;
 
-/** The next delay along, back to none after the longest. */
-export function nextBroadcastDelay(seconds: number): number {
-  const current = BROADCAST_DELAYS.indexOf(
-    seconds as (typeof BROADCAST_DELAYS)[number],
-  );
-  return BROADCAST_DELAYS[(current + 1) % BROADCAST_DELAYS.length] ?? 0;
+/** Holds a game this far behind, and the next one watched. */
+export function setBroadcastDelay(gameId: string, seconds: number): void {
+  store.set({
+    last: seconds,
+    games: { ...store.get().games, [gameId]: seconds },
+  });
 }
 
-export function cycleBroadcastDelay(gameId: string): void {
-  const delays = store.get();
-  const next = nextBroadcastDelay(delays[gameId] ?? 0);
-  const others = Object.entries(delays).filter(([id]) => id !== gameId);
-  store.set(
-    Object.fromEntries(next > 0 ? [...others, [gameId, next]] : others),
-  );
+/**
+ * A game under way opened for the first time takes the last delay chosen, so
+ * joining it does not give away what the broadcast has yet to reach.
+ */
+export function adoptBroadcastDelay(gameId: string): void {
+  const { last, games } = store.get();
+  if (last > 0 && games[gameId] === undefined) setBroadcastDelay(gameId, last);
+}
+
+/** "1:35". */
+export function formatDelay(seconds: number): string {
+  const rest = String(seconds % 60).padStart(2, "0");
+  return `${Math.floor(seconds / 60)}:${rest}`;
 }
 
 /**

@@ -3,19 +3,25 @@
 import {
   Pause,
   Play,
+  Radio,
   RotateCcw,
   SkipBack,
   SkipForward,
   StepBack,
   StepForward,
 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { control } from "~/components/common/control";
+import {
+  BroadcastStrip,
+  type BroadcastDelay,
+} from "~/components/game/BroadcastStrip";
 import { FieldView, fieldToFill } from "~/components/game/FieldView";
+import { LiveDot } from "~/components/game/LiveDot";
 import { PlayFeed, playTime } from "~/components/game/PlayFeed";
 import { useBoxSize } from "~/hooks/useBoxSize";
 import { type ReplayControls } from "~/hooks/useReplay";
-import { nextBroadcastDelay } from "~/lib/broadcast-delay";
+import { formatDelay } from "~/lib/broadcast-delay";
 import {
   currentSet,
   driveOf,
@@ -48,15 +54,21 @@ const TRANSPORT_WORDS = cn(
 );
 
 function Caption({
-  play,
+  play: onField,
   situation,
+  named = null,
 }: {
   play: GamePlay | null;
   situation: SituationState | null;
+  /** A play to name by what happened in it, whatever is on the field. */
+  named?: GamePlay | null;
 }) {
+  const play = named ?? onField;
   if (play) {
-    const label =
-      play.downDistance ?? (play.kind === "stoppage" ? play.headline : null);
+    const label = named
+      ? named.headline
+      : (play.downDistance ??
+        (play.kind === "stoppage" ? play.headline : null));
     return (
       <p className="flex min-w-0 items-baseline gap-2">
         {label && (
@@ -88,37 +100,27 @@ function Caption({
   return <span aria-hidden />;
 }
 
-/** The live action's mark: the pulsing dot of the panel's Live label. */
-function LiveDot() {
-  return (
-    <span
-      aria-hidden
-      className="bg-live animate-pulse-dot size-1.5 shrink-0 rounded-full"
-    />
-  );
-}
-
-/** How far a live game is held back, to match a broadcast. */
-interface BroadcastDelay {
-  seconds: number;
-  onCycle: () => void;
-}
-
 /**
  * A drive back or on, a step back or on, play or pause, and speed. Paused,
  * the frame stays on the field to browse from. Caught up with a live game
- * there is no speed to choose; the same place holds the delay instead.
- * Behind a live game, or paused short of its newest play, a way to the
- * live action; just jumped to it past plays that came while the viewer was
- * away, a way back to them.
+ * there is no speed to choose; the same place says how far behind it is held
+ * to match a broadcast, and opens what sets it. Behind a live game, or
+ * paused short of its newest play, a way to the live action, or as far as
+ * the broadcast has got; just jumped to it past plays that came while the
+ * viewer was away, a way back to them.
  */
 function Transport({
   replay,
   delay,
+  onSetDelay,
+  delayRef,
   onWatchLive,
 }: {
   replay: ReplayControls;
-  delay?: BroadcastDelay;
+  /** Seconds behind a live game; undefined when it is not one. */
+  delay?: number;
+  onSetDelay: () => void;
+  delayRef: (element: HTMLButtonElement | null) => void;
   onWatchLive?: () => void;
 }) {
   const { running, live, speed, missed, atStart, atEnd, ended } = replay;
@@ -191,19 +193,25 @@ function Transport({
           {speed}×
         </button>
       ) : (
-        delay && (
+        delay !== undefined && (
           <button
+            ref={delayRef}
             type="button"
-            onClick={delay.onCycle}
-            className={cn(TRANSPORT_WORDS, "font-mono")}
-            aria-label={`Delay ${delay.seconds}s`}
-            title={
-              nextBroadcastDelay(delay.seconds) > 0
-                ? `Add ${nextBroadcastDelay(delay.seconds)}s delay`
-                : "Remove delay"
+            onClick={onSetDelay}
+            className={cn(TRANSPORT_WORDS, "tabular-nums")}
+            aria-label={
+              delay > 0
+                ? `Match your broadcast, ${formatDelay(delay)} behind`
+                : "Match your broadcast"
             }
+            title="Match your broadcast"
           >
-            +{delay.seconds}s
+            <Radio className="size-4" aria-hidden />
+            {delay > 0 ? (
+              <span className="font-mono">−{formatDelay(delay)}</span>
+            ) : (
+              "Live"
+            )}
           </button>
         )
       )}
@@ -212,11 +220,17 @@ function Transport({
           type="button"
           onClick={onWatchLive}
           className={TRANSPORT_WORDS}
-          aria-label="Watch live"
-          title="Watch live"
+          aria-label={delay ? "Back to your broadcast" : "Watch live"}
+          title={delay ? "Back to your broadcast" : "Watch live"}
         >
           <LiveDot />
-          Live
+          {delay ? (
+            <span className="font-mono tabular-nums">
+              −{formatDelay(delay)}
+            </span>
+          ) : (
+            "Live"
+          )}
         </button>
       )}
       {missed && (
@@ -386,7 +400,7 @@ export function GamePlays({
    * watched. Undefined leaves the whole game open.
    */
   seenThrough?: string | null;
-  /** A live game's broadcast delay, offered once caught up with it. */
+  /** A live game's broadcast delay, set once caught up with it. */
   delay?: BroadcastDelay;
   /**
    * With `drives` empty because they have not been asked for: asks for
@@ -407,6 +421,17 @@ export function GamePlays({
   const fieldBox = useRef<HTMLDivElement>(null);
   const box = useBoxSize(fieldBox, sideways);
   const fill = sideways && box ? fieldToFill(box.width, box.height) : null;
+  // Matching a broadcast: the strip has the transport's place while it is
+  // set, and only then. Another game's is not this one's.
+  const [matchingId, setMatchingId] = useState<string | null>(null);
+  const [pointed, setPointed] = useState<GamePlay | null>(null);
+  const matching =
+    delay !== undefined && delay.gameId === matchingId ? delay : null;
+  const refocus = useRef(false);
+  const delayRef = useCallback((element: HTMLButtonElement | null) => {
+    if (element && refocus.current) element.focus();
+    if (element) refocus.current = false;
+  }, []);
   const limited = seenThrough !== undefined;
   const seen = seenThrough ?? null;
   // With nothing on the field, it rests where the viewer left off.
@@ -497,20 +522,44 @@ export function GamePlays({
             : "sm:flex-row sm:items-center sm:justify-between sm:gap-x-3",
         )}
       >
-        <Caption
-          play={atEdge && edge?.downDistance ? null : onField}
-          situation={atEdge ? edge : null}
-        />
         <div
           className={cn(
-            "flex items-center gap-4 self-end",
-            sideways ? "@md:self-auto" : "sm:self-auto",
+            "min-w-0",
+            matching && (sideways ? "@md:w-40" : "sm:w-44"),
+            matching && "shrink-0",
           )}
         >
-          {play !== null || running ? (
+          <Caption
+            play={atEdge && edge?.downDistance ? null : onField}
+            situation={atEdge ? edge : null}
+            named={matching ? (pointed ?? onField) : null}
+          />
+        </div>
+        <div
+          className={cn(
+            "flex items-center gap-4",
+            matching
+              ? "min-w-0 self-stretch"
+              : cn("self-end", sideways ? "@md:self-auto" : "sm:self-auto"),
+            matching && (sideways ? "@md:flex-1" : "sm:flex-1"),
+          )}
+        >
+          {matching ? (
+            <BroadcastStrip
+              delay={matching}
+              onPoint={setPointed}
+              onDone={(held) => {
+                refocus.current = held;
+                setMatchingId(null);
+                setPointed(null);
+              }}
+            />
+          ) : play !== null || running ? (
             <Transport
               replay={replay}
-              delay={delay}
+              delay={delay?.seconds}
+              onSetDelay={() => setMatchingId(delay?.gameId ?? null)}
+              delayRef={delayRef}
               onWatchLive={onWatchLive}
             />
           ) : (

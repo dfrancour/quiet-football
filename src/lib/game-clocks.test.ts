@@ -19,9 +19,9 @@ describe("game clocks", () => {
     expect(gameClockAsOf("g", 90_000)?.clock).toBe("7:00");
   });
 
-  it("gives the earliest it has for a moment before the page opened", () => {
+  it("says nothing of a moment before the page opened", () => {
     noteGameClock("g", at("9:00"), 50_000);
-    expect(gameClockAsOf("g", 20_000)?.clock).toBe("9:00");
+    expect(gameClockAsOf("g", 20_000)).toBeNull();
     expect(gameClockAsOf("other", 20_000)).toBeNull();
   });
 
@@ -35,9 +35,10 @@ describe("game clocks", () => {
   it("forgets what is older than any delay needs", () => {
     noteGameClock("g", at("9:00"), 0);
     noteGameClock("g", at("8:00"), 10_000);
-    noteGameClock("g", at("7:00"), 10 * 60_000);
+    noteGameClock("g", at("7:00"), 2 * 60 * 60_000);
     // The newest before the window still stands for its start.
-    expect(gameClockAsOf("g", 0)?.clock).toBe("8:00");
+    expect(gameClockAsOf("g", 5_000)).toBeNull();
+    expect(gameClockAsOf("g", 60_000)?.clock).toBe("8:00");
   });
 
   it("notes when a game it saw under way went final, and not one already over", () => {

@@ -69,6 +69,8 @@ export interface ReplayControls {
   resume: (afterId: string | null) => void;
   /** Plays the latest play, then each new one as it comes. */
   follow: () => void;
+  /** Plays on from this play's result, drawn afresh: known now or in a moment. */
+  join: (playId: string) => void;
   /**
    * Starts on drives just loaded, before a render has them: from kickoff,
    * or `atEnd`, following from the latest play.
@@ -270,6 +272,7 @@ export function useReplay(
       ),
     resume: (afterId) => update(from(after(afterId))),
     follow: () => update(from(newest)),
+    join: (playId) => update(from({ playId, stage: "result" })),
     start: (loaded, atEnd) => {
       const loadedFrames = replayFrames(playsInOrder(loaded), ongoing);
       update(from(atEnd ? loadedFrames.findLast(isResult) : loadedFrames[0]));

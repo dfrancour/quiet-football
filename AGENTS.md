@@ -942,25 +942,60 @@ The place reveals nothing unseen, so it does not expire.
 ### Broadcast delay
 
 A viewer following a game on the radio or TV, which runs behind the data,
-can hold that game back. Caught up with it, the speed control's place holds
-the delay instead: "+0s", cycling 0, 10, 20, 30, 45 and 60 seconds, the
-tooltip naming the next ("Add 10s delay"). It is kept per game in the
-browser (`src/lib/broadcast-delay.ts`).
+often by more than a minute, can hold that game back to match. Nobody knows
+that in seconds, so they are never asked: they point at the play being
+called. Caught up with a game, the speed control's place holds a radio glyph
+and how far behind the game is held ("Live", or "−1:56"). It opens
+`BroadcastStrip` in the playback controls' place, and only while it is being
+set: the check, a press outside or Escape puts the controls back.
+
+The strip is the last few plays drawn as the spoilers strip draws weeks, as
+many as fit: those the broadcast has reached solid, those past it hatched.
+
+- tapping a play matches it: the delay is how long ago ESPN says it was
+  played (`delayMatching()`), by the device's clock. Held, a play is on the
+  field to compare and is matched as it is let go, so it can be held until
+  it is heard; a scroll begun there matches nothing
+- only plays the viewer has seen are drawn. Anything more held back is one
+  bare hatch, the same width whatever is in it, that takes no taps, so the
+  strip never says that something has happened. **Next play** takes one play
+  from it, for a broadcast that has got ahead, and with none held does
+  nothing and does not say so
+- the matched play is always on the strip with the one before it, so a
+  narrow one reaches as far back as a wide one, a few plays at a time
+- **Live** and **Next play** are there from the start, disabled with no
+  delay: a control that came as a play was matched would come under the
+  finger, and take the click that follows a tap
+
+**The strip is the only thing that changes the delay.** Stepping, skipping,
+picking a play and pausing move what is on the field, and the way back, a
+live dot and the delay where **Live** would be, returns to the broadcast.
+
+It is kept per game in the browser, up to `maxDelayS`, with the last one
+chosen (`src/lib/broadcast-delay.ts`): a game with none of its own starts at
+that when it is opened, so joining it does not give away the minute the
+broadcast is behind.
 
 Everything about the game waits for it, so nothing is known before the
 broadcast tells it:
 
-- each play is available its delay after it arrived (`playAvailableAt()`), and
-  the replay paces from then. One that landed among plays missed while away has
-  waited already, by as long as ESPN says it was played before the newest of
-  them, so only what the broadcast has not reached is held. A game's first load
-  counts as long arrived, so setting a delay holds back only what comes next;
-  nothing already seen is held back again, so lengthening it only waits
+- each play is available its delay after ESPN says it was played, or when it
+  arrives if that is later (`playAvailableAt()`), and the replay paces from
+  then. A play ESPN gives no time takes the one before's. Measured from the
+  play and not its arrival, a match holds through a slow poll, time away and
+  a reload
+- matched further back, the game goes back with it: the field, feed and
+  score row stand where the broadcast is. The viewer's place stays, since
+  what was seen stays seen
 - the game's own clock, on schedule rows and beside the score row, is the one
   from the delay ago (`game-clocks.ts` keeps each game's from the scoreboard
-  polls for a couple of minutes)
-- a game ESPN calls final still reads as live until that delayed clock reaches
-  the end (`broadcastPhase()`), so neither the panel nor a row says Final first
+  polls for as long as the longest delay). A page not open that long does not
+  know it, and a row then says only that the game is live
+- the panel takes nothing from the scoreboard, which is ahead: its clock and
+  situation are those noted after the broadcast's play
+- a game ESPN calls final still reads as live until the broadcast reaches its
+  last play, or on a row until that delayed clock reaches the end
+  (`broadcastPhase()`), so neither the panel nor a row says Final first
 
 ### Dates render in a named time zone
 
